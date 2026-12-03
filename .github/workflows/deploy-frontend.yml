@@ -88,8 +88,13 @@ jobs:
           INDEXNOW_KEY: 655a84ba83b367c5085ed2085812e39f
         run: |
           site=https://www.ojasaata.com
-          curl -sf --max-time 30 "$site/$INDEXNOW_KEY.txt" | grep -qx "$INDEXNOW_KEY" \
-            || { echo "Key file not live yet; skipping."; exit 0; }
+          # The domain can answer from the previous deployment for a few seconds after
+          # `vercel deploy` returns (seen on the first run: the key was live a minute later).
+          for attempt in 1 2 3 4 5 6; do
+            curl -sf --max-time 30 "$site/$INDEXNOW_KEY.txt" | grep -qx "$INDEXNOW_KEY" && break
+            [ "$attempt" = 6 ] && { echo "Key file still not live; skipping."; exit 0; }
+            sleep 10
+          done
           urls=$(curl -sf --max-time 30 "$site/sitemap.xml" | grep -o '<loc>[^<]*' | sed 's/<loc>//' \
             | sed 's/&amp;/\&/g' | jq -R . | jq -s .)
           jq -n --arg key "$INDEXNOW_KEY" --argjson urls "$urls" \
