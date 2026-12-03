@@ -565,11 +565,13 @@
   }
 }
 
-// Between the phone layout and a wide desktop there is not room for four labelled links with
+// Between the phone layout and a wide desktop there is not room for the labelled links with
 // icons, the address, search, cart and the account buttons on one line: at 1024px "Shop by
 // Category" and "About Us" broke onto two lines and Register ran off the edge. The link icons go,
 // and the spacing tightens. (Only the top-level links - the category menu keeps its icons.)
-@media (min-width: 901px) and (max-width: 1180px) {
+// Up to 1365px since Recipes made it five links (measured 2026-12-04: with icons, the row only
+// fits from 1366px).
+@media (min-width: 901px) and (max-width: 1365px) {
   .header-container {
     gap: 12px;
   }
@@ -862,5 +864,22 @@
   }
   to {
     transform: translateY(0);
+  }
+}
+
+// Five labelled links with icons fit from 1366px, but only just - never let a label break onto
+// a second line there either.
+@media (min-width: 1366px) {
+  .nav-desktop > a,
+  .nav-desktop .nav-dropdown-trigger {
+    white-space: nowrap;
+  }
+}
+
+// 901-1023px has no room for a fifth link even without icons (Register ran 74px off the edge at
+// 901). Recipes stays in the footer there; the phone drawer has it below 901.
+@media (min-width: 901px) and (max-width: 1023px) {
+  .nav-desktop > a.nav-recipes {
+    display: none;
   }
 }

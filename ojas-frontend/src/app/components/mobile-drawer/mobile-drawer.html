@@ -68,6 +68,10 @@
         <span class="drawer-ico"><mat-icon>search</mat-icon></span>
         <span class="drawer-text">Search Products</span>
       </button>
+      <a class="drawer-item" style="--i: 3" routerLink="/recipes" routerLinkActive="active" (click)="close()">
+        <span class="drawer-ico"><mat-icon>restaurant_menu</mat-icon></span>
+        <span class="drawer-text">Recipes</span>
+      </a>
     }
 
     @if (isCustomer()) {

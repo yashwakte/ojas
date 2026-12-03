@@ -1,0 +1,71 @@
+<div class="kitchen">
+  <header class="k-hero">
+    <p class="k-eyebrow">From the Ojas kitchen</p>
+    <h1>{{ title }}</h1>
+    <p class="k-lede">{{ intro }}</p>
+    <nav class="k-jump" aria-label="Jump to a section">
+      @for (group of groups(); track group.id) {
+        <a routerLink="/recipes" [fragment]="group.id">{{ group.heading }}</a>
+      }
+      <a routerLink="/recipes" fragment="guides">Kitchen guides</a>
+    </nav>
+  </header>
+
+  @for (group of groups(); track group.id) {
+    <section class="k-group" [id]="group.id" [attr.aria-labelledby]="group.id + '-heading'">
+      <h2 [id]="group.id + '-heading'">{{ group.heading }}</h2>
+      <p class="k-group-blurb">{{ group.blurb }}</p>
+      <ul class="k-grid">
+        @for (card of group.cards; track card.recipe.slug) {
+          <li>
+            <a class="k-card" [routerLink]="['/recipes', card.recipe.slug]">
+              <span class="k-card-text">
+                <span class="k-card-meta">
+                  <mat-icon aria-hidden="true">schedule</mat-icon>
+                  {{ card.minutes }} min · {{ card.recipe.makes }}
+                </span>
+                <h3>{{ card.recipe.title }}</h3>
+                @if (card.recipe.marathi) {
+                  <span class="k-card-marathi" lang="mr">{{ card.recipe.marathi }}</span>
+                }
+                <span class="k-card-summary">{{ card.recipe.summary }}</span>
+                @if (card.recipe.fromThePack) {
+                  <span class="k-badge">Method from the pack</span>
+                }
+              </span>
+              @if (card.pack) {
+                <span class="k-card-pack">
+                  <img [src]="card.pack" [alt]="'Made with Ojas ' + card.madeWith" loading="lazy" decoding="async" />
+                </span>
+              }
+            </a>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  <section class="k-group" id="guides" aria-labelledby="guides-heading">
+    <h2 id="guides-heading">Kitchen guides</h2>
+    <p class="k-group-blurb">Which flour to use, and how to keep it fresh.</p>
+    <ul class="k-grid">
+      @for (guide of guides; track guide.slug) {
+        <li>
+          <a class="k-card k-card--guide" [routerLink]="['/guides', guide.slug]">
+            <span class="k-card-text">
+              <span class="k-card-meta"><mat-icon aria-hidden="true">menu_book</mat-icon> Guide</span>
+              <h3>{{ guide.title }}</h3>
+              <span class="k-card-summary">{{ guide.summary }}</span>
+            </span>
+          </a>
+        </li>
+      }
+    </ul>
+  </section>
+
+  <section class="k-cta">
+    <h2>Cook it with Ojas</h2>
+    <p>Stone-ground in Pune and delivered across the city in {{ delivery }}.</p>
+    <a routerLink="/products" class="k-cta-btn">Shop all flours <mat-icon aria-hidden="true">arrow_forward</mat-icon></a>
+  </section>
+</div>

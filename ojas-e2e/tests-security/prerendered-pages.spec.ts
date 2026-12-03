@@ -27,6 +27,9 @@ const PAGES: { path: string; canonical: string; h1: RegExp }[] = [
   { path: '/about', canonical: `${SITE}/about`, h1: /About Ojas/ },
   { path: '/offers', canonical: `${SITE}/offers`, h1: /Save more on bigger orders/ },
   { path: '/refunds', canonical: `${SITE}/refunds`, h1: /Refunds/ },
+  { path: '/recipes', canonical: `${SITE}/recipes`, h1: /Recipes &amp; Kitchen Guides/ },
+  { path: '/recipes/jowar-bhakri', canonical: `${SITE}/recipes/jowar-bhakri`, h1: /Jowar Bhakri/ },
+  { path: '/guides/upwas-flours', canonical: `${SITE}/guides/upwas-flours`, h1: /Upwas Flours/ },
 ];
 
 for (const { path, canonical, h1 } of PAGES) {
@@ -80,4 +83,17 @@ test('once the app has started, the page has one canonical, one data block and n
   await expect(page.locator('.prerendered')).toHaveCount(0);
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
   await expect(page.locator('#page-structured-data')).toHaveCount(1);
+});
+
+test('the sitemap lists the recipes and guides, which only the website knows about', async ({ request }) => {
+  const xml = await (await request.get('/sitemap.xml')).text();
+  for (const path of ['/recipes', '/recipes/ukadiche-modak', '/guides/store-flour']) {
+    expect(xml, path).toContain(`<loc>${SITE}${path}</loc>`);
+  }
+  expect(xml, 'products still listed').toContain(`<loc>${SITE}/products/modak-pith</loc>`);
+});
+
+test('a product page links to the recipes made with it', async ({ request }) => {
+  const html = await (await request.get('/products/modak-pith')).text();
+  expect(html).toContain('href="/recipes/ukadiche-modak"');
 });

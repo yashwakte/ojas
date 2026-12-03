@@ -43,7 +43,7 @@ import {
   productPath,
   productsPageSeo,
 } from '../../src/app/constants/product-seo';
-import { ABOUT_SEO, HOME_SEO, OFFERS_SEO, PageSeo, SITE_URL } from '../../src/app/constants/seo';
+import { ABOUT_SEO, HOME_SEO, OFFERS_SEO, PageSeo, SITE_URL, absoluteUrl } from '../../src/app/constants/seo';
 import {
   Product,
   ProductReview,
@@ -60,6 +60,21 @@ import {
   ABOUT_VALUES,
 } from '../../src/app/pages/about/about-content';
 import { LEGAL_DOCUMENTS, POLICY_LAST_UPDATED } from '../../src/app/pages/legal/legal-content';
+import {
+  GUIDES,
+  Guide,
+  RECIPES,
+  RECIPES_HUB_INTRO,
+  RECIPES_HUB_TITLE,
+  RECIPE_OCCASIONS,
+  Recipe,
+  findRecipe,
+  guidePath,
+  guidesFor,
+  recipePath,
+  totalMinutes,
+} from '../../src/app/pages/kitchen/kitchen-content';
+import { RECIPES_HUB_SEO, guidePageSeo, recipePageSeo } from '../../src/app/pages/kitchen/kitchen-seo';
 
 export interface PrerenderInput {
   /** The public catalogue, exactly as GET /api/products returns it. */
@@ -127,6 +142,7 @@ function siteNav(): string {
     `<li>${link('/products', 'All products')}</li>` +
     aisles +
     `<li>${link('/offers', 'Offers')}</li>` +
+    `<li>${link('/recipes', 'Recipes')}</li>` +
     `<li>${link('/about', 'About Ojas')}</li>` +
     `<li>${link('/contact', 'Contact')}</li>` +
     `</ul></nav>`
@@ -267,10 +283,156 @@ function productPage(product: Product, all: readonly Product[], top: readonly Pr
       `<p>${esc(product.description.trim())}</p>` +
       details +
       `<h2>Delivery and returns</h2><p>${esc(deliveryAndReturns())}</p>` +
+      recipesWith(product) +
       reviewBlock +
       `</article>` +
       more,
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recipes and guides
+
+function bySlug(products: readonly Product[]): (slug: string) => Product | undefined {
+  return (slug) => products.find((p) => p.slug === slug && p.isListed !== false);
+}
+
+/** The recipes and guides made with a product, for the foot of its page. */
+function recipesWith(product: Product): string {
+  if (!product.slug) return '';
+  const recipes = RECIPES.filter((r) => r.products.includes(product.slug!));
+  const guides = GUIDES.filter((g) => g.products.includes(product.slug!));
+  if (!recipes.length && !guides.length) return '';
+  const items = [
+    ...recipes.map((r) => `<li>${link(recipePath(r.slug), `${r.title} recipe`)}</li>`),
+    ...guides.map((g) => `<li>${link(guidePath(g.slug), g.title)}</li>`),
+  ].join('');
+  return `<h2>Cook with ${esc(product.name)}</h2><ul>${items}</ul>`;
+}
+
+/** The packs a page is made with: linked, priced, in stock or not - the shop's own words. */
+function madeWith(slugs: readonly string[], find: (slug: string) => Product | undefined, heading: string): string {
+  const products = slugs.map(find).filter((p): p is Product => !!p);
+  return products.length ? `<h2>${esc(heading)}</h2>${productList(products)}` : '';
+}
+
+function packImage(product: Product | undefined): string | undefined {
+  const url = product?.imageUrl;
+  return url && !url.startsWith('data:') ? absoluteUrl(url) : undefined;
+}
+
+function recipesHubPage(): string {
+  const groups = RECIPE_OCCASIONS.map((o) => {
+    const list = RECIPES.filter((r) => r.occasion === o.occasion);
+    if (!list.length) return '';
+    return (
+      `<h2>${esc(o.heading)}</h2><p>${esc(o.blurb)}</p><ul>` +
+      list
+        .map(
+          (r) =>
+            `<li>${link(recipePath(r.slug), r.title)}${r.marathi ? ` (${esc(r.marathi)})` : ''} — ` +
+            `${esc(totalMinutes(r))} min. ${esc(r.summary)}</li>`,
+        )
+        .join('') +
+      `</ul>`
+    );
+  }).join('');
+  const guides = GUIDES.map((g) => `<li>${link(guidePath(g.slug), g.title)} — ${esc(g.summary)}</li>`).join('');
+  return page(
+    `<h1>${esc(RECIPES_HUB_TITLE)}</h1><p>${esc(RECIPES_HUB_INTRO)}</p>` +
+      groups +
+      `<h2>Kitchen guides</h2><ul>${guides}</ul>`,
+  );
+}
+
+function recipePage(recipe: Recipe, find: (slug: string) => Product | undefined): string {
+  const crumbs =
+    `<nav aria-label="Breadcrumb"><ol><li>${link('/', 'Home')}</li><li>${link('/recipes', 'Recipes')}</li>` +
+    `<li aria-current="page">${esc(recipe.title)}</li></ol></nav>`;
+  const ingredients = recipe.ingredients
+    .map((i) => {
+      const product = i.product ? find(i.product) : undefined;
+      return `<li>${product ? link(productPath(product), i.text) : esc(i.text)}</li>`;
+    })
+    .join('');
+  const more = [
+    ...guidesFor(recipe.slug).map((g) => `<li>${link(guidePath(g.slug), g.title)}</li>`),
+    ...RECIPES.filter((r) => r.occasion === recipe.occasion && r.slug !== recipe.slug)
+      .slice(0, 3)
+      .map((r) => `<li>${link(recipePath(r.slug), r.title)}</li>`),
+  ].join('');
+  return page(
+    crumbs +
+      `<article>` +
+      `<h1>${esc(recipe.title)}${recipe.marathi ? ` (${esc(recipe.marathi)})` : ''}</h1>` +
+      paragraphs(recipe.intro) +
+      `<p>Prep ${esc(recipe.prepMinutes)} min · Cook ${esc(recipe.cookMinutes)} min · Total ` +
+      `${esc(totalMinutes(recipe))} min · Makes ${esc(recipe.makes)}</p>` +
+      (recipe.fromThePack ? `<p>This is the method printed on the Ojas pack.</p>` : '') +
+      `<h2>Ingredients</h2><ul>${ingredients}</ul>` +
+      `<h2>Method</h2><ol>${recipe.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` +
+      (recipe.tips.length ? `<h2>Tips</h2><ul>${recipe.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '') +
+      (recipe.serveWith ? `<h2>Serve with</h2><p>${esc(recipe.serveWith)}</p>` : '') +
+      `</article>` +
+      madeWith(recipe.products, find, 'Made with') +
+      (more ? `<h2>More to cook</h2><ul>${more}</ul>` : '') +
+      `<p>${link('/recipes', 'All recipes and guides')}</p>`,
+  );
+}
+
+function guidePage(guide: Guide, find: (slug: string) => Product | undefined): string {
+  const crumbs =
+    `<nav aria-label="Breadcrumb"><ol><li>${link('/', 'Home')}</li><li>${link('/recipes', 'Recipes & guides')}</li>` +
+    `<li aria-current="page">${esc(guide.title)}</li></ol></nav>`;
+  const sections = guide.sections
+    .map((section) => {
+      const table = section.table
+        ? `<table><caption>${esc(section.table.caption)}</caption><thead><tr>` +
+          section.table.head.map((h) => `<th scope="col">${esc(h)}</th>`).join('') +
+          `</tr></thead><tbody>` +
+          section.table.rows
+            .map(
+              (row) =>
+                `<tr>${row.map((cell, i) => (i === 0 ? `<th scope="row">${esc(cell)}</th>` : `<td>${esc(cell)}</td>`)).join('')}</tr>`,
+            )
+            .join('') +
+          `</tbody></table>`
+        : '';
+      return (
+        `<section><h2>${esc(section.heading)}</h2>` +
+        paragraphs(section.paragraphs ?? []) +
+        table +
+        (section.bullets ? `<ul>${section.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : '') +
+        `</section>`
+      );
+    })
+    .join('');
+  const related = guide.related
+    .map((slug) => findRecipe(slug))
+    .filter((r): r is Recipe => !!r)
+    .map((r) => `<li>${link(recipePath(r.slug), r.title)}</li>`)
+    .join('');
+  return page(
+    crumbs +
+      `<article><h1>${esc(guide.title)}</h1>${paragraphs(guide.intro)}${sections}</article>` +
+      madeWith(guide.products, find, 'The flours in this guide') +
+      (related ? `<h2>Recipes from this guide</h2><ul>${related}</ul>` : '') +
+      `<p>${link('/recipes', 'All recipes and guides')}</p>`,
+  );
+}
+
+/** Every product a recipe or guide names, so the build can warn about one no longer listed. */
+export function kitchenProductSlugs(): string[] {
+  const slugs = [
+    ...RECIPES.flatMap((r) => [...r.products, ...r.ingredients.flatMap((i) => (i.product ? [i.product] : []))]),
+    ...GUIDES.flatMap((g) => g.products),
+  ];
+  return [...new Set(slugs)];
+}
+
+/** Every recipe and guide address, for the sitemap. */
+export function kitchenPaths(): string[] {
+  return ['/recipes', ...RECIPES.map((r) => recipePath(r.slug)), ...GUIDES.map((g) => guidePath(g.slug))];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -375,6 +537,7 @@ function legalSeo(slug: string): PageSeo {
 export const LEGAL_SLUGS = ['contact', 'terms', 'refunds', 'privacy'] as const;
 
 export function buildPages({ products, topReviews }: PrerenderInput): PrerenderPage[] {
+  const find = bySlug(products);
   const pages: PrerenderPage[] = [
     { route: '/', file: 'index.html', seo: { ...HOME_SEO, canonicalPath: '/' }, body: homePage(products) },
     {
@@ -396,6 +559,19 @@ export function buildPages({ products, topReviews }: PrerenderInput): PrerenderP
       file: `${slug}/index.html`,
       seo: legalSeo(slug),
       body: legalPage(slug),
+    })),
+    { route: '/recipes', file: 'recipes/index.html', seo: RECIPES_HUB_SEO, body: recipesHubPage() },
+    ...RECIPES.map((recipe) => ({
+      route: recipePath(recipe.slug),
+      file: `${recipePath(recipe.slug).slice(1)}/index.html`,
+      seo: recipePageSeo(recipe, packImage(find(recipe.products[0]))),
+      body: recipePage(recipe, find),
+    })),
+    ...GUIDES.map((guide) => ({
+      route: guidePath(guide.slug),
+      file: `${guidePath(guide.slug).slice(1)}/index.html`,
+      seo: guidePageSeo(guide, packImage(find(guide.products[0]))),
+      body: guidePage(guide, find),
     })),
   ];
 
@@ -464,11 +640,22 @@ export function buildLlmsTxt({ products }: PrerenderInput): string {
     lines.push('');
   }
 
+  lines.push('## Recipes', '', RECIPES_HUB_INTRO, '');
+  for (const r of RECIPES) {
+    lines.push(`- [${r.title}${r.marathi ? ` (${r.marathi})` : ''}](${SITE_URL}${recipePath(r.slug)}): ${r.summary}`);
+  }
+  lines.push('', '## Kitchen guides', '');
+  for (const g of GUIDES) {
+    lines.push(`- [${g.title}](${SITE_URL}${guidePath(g.slug)}): ${g.summary}`);
+  }
+  lines.push('');
+
   lines.push(
     '## Pages',
     '',
     `- [All products](${SITE_URL}/products)`,
     `- [Offers and coupons](${SITE_URL}/offers)`,
+    `- [Recipes and kitchen guides](${SITE_URL}/recipes)`,
     `- [About Ojas](${SITE_URL}/about)`,
     `- [Contact](${SITE_URL}/contact)`,
     `- [Refunds and cancellations](${SITE_URL}/refunds)`,

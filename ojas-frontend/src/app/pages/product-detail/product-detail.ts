@@ -38,6 +38,7 @@ import { packShotSrcset, thumbnailPackShot } from '../../constants/pack-shots';
 import { PRODUCT_NOT_FOUND_SEO, productPageSeo } from '../../constants/product-seo';
 import { SeoService } from '../../services/seo.service';
 import { ProductReviews } from '../../components/product-reviews/product-reviews';
+import { CookWith } from '../../components/cook-with/cook-with';
 import { StarRating } from '../../components/star-rating/star-rating';
 import { CartStepper } from '../../components/cart-stepper/cart-stepper';
 import { ProductReview, ReviewSummary } from '../../models/interfaces';
@@ -52,6 +53,7 @@ const SIMILAR_RAIL_SIZE = 12;
     RouterLink,
     MatIconModule,
     DecimalPipe,
+    CookWith,
     OrderPickingBanner,
     ImageLightbox,
     ProductReviews,

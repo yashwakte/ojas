@@ -100,6 +100,28 @@ export const routes: Routes = [
     data: { preload: true, seo: 'offers' satisfies RouteSeoKey },
     canActivate: [storefrontGuard],
   },
+  // Recipes and kitchen guides: the pages a new shop can rank for ("jowar bhakri recipe", "upwas
+  // flours") that lead to the packs they are made with. One component serves recipes and guides;
+  // `kind` selects which. Words in pages/kitchen/kitchen-content.ts.
+  {
+    path: 'recipes',
+    loadComponent: () => import('./pages/kitchen/recipes-hub').then((m) => m.RecipesHub),
+    data: { seo: 'page' satisfies RouteSeoKey },
+    canActivate: [storefrontGuard],
+  },
+  {
+    path: 'recipes/:slug',
+    loadComponent: () => import('./pages/kitchen/kitchen-article').then((m) => m.KitchenArticle),
+    data: { kind: 'recipe', seo: 'page' satisfies RouteSeoKey },
+    canActivate: [storefrontGuard],
+  },
+  {
+    path: 'guides/:slug',
+    loadComponent: () => import('./pages/kitchen/kitchen-article').then((m) => m.KitchenArticle),
+    data: { kind: 'guide', seo: 'page' satisfies RouteSeoKey },
+    canActivate: [storefrontGuard],
+  },
+  { path: 'guides', redirectTo: 'recipes', pathMatch: 'full' },
   {
     path: 'about',
     loadComponent: () => import('./pages/about/about').then((m) => m.About),

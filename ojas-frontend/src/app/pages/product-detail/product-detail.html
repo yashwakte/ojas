@@ -251,6 +251,10 @@
             </div>
           }
 
+          @if (p.slug) {
+            <app-cook-with [productSlug]="p.slug" [productName]="p.name" />
+          }
+
           <!-- Trust Badges -->
           <div class="trust-badges">
             <span><mat-icon>lock</mat-icon> Secure Payments</span>

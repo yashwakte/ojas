@@ -29,7 +29,9 @@
  *   about/, offers/, contact/, terms/, refunds/, privacy/
  *   catalogue.json                 → read by the app at start-up (ProductService), so the shelves
  *                                    are filled from the CDN instead of waiting on the API
- *   sitemap.xml                    → the API's own sitemap, copied here at build time
+ *   sitemap.xml                    → the API's own sitemap, copied here at build time, plus the
+ *                                    recipe and guide pages, which only the website knows about
+ *   recipes/, recipes/<slug>/, guides/<slug>/  (pages/kitchen/kitchen-content.ts)
  *
  * A product added after the build simply falls through to app-shell.html, exactly as every page
  * did before; the daily scheduled deploy picks it up.
@@ -103,6 +105,13 @@ async function main() {
 
   const pagesModule = await loadPagesModule();
   const { buildPages, buildLlmsTxt, SITE_URL, SHARE_IMAGE } = pagesModule;
+  // A recipe whose flour has been delisted still publishes - its link to the pack is simply left
+  // out - but say so, because the recipe ought to be edited.
+  for (const slug of pagesModule.kitchenProductSlugs()) {
+    if (!products.some((p) => p.slug === slug && p.isListed !== false)) {
+      console.warn(`[prerender] A recipe or guide names "${slug}", which is not a listed product; its link is left out.`);
+    }
+  }
   const pages = buildPages({ products, topReviews });
 
   const written = new Set();
@@ -124,8 +133,11 @@ async function main() {
   // The sitemap used to be proxied to the API on every request. A crawler asking for it while the
   // API slept waited 20-30 s for an answer, and Google slows its crawling of sites that answer
   // slowly. Copied here, it is a static file on the CDN, as fresh as the daily rebuild.
-  const sitemap = await fetchText(`${apiBase}/seo/sitemap.xml`);
+  // The recipes and guides live in the website's own code, not the database, so the API's sitemap
+  // cannot know them; they are added here.
+  const sitemap = withPages(await fetchText(`${apiBase}/seo/sitemap.xml`), pagesModule.kitchenPaths(), SITE_URL);
   checkSitemap(sitemap, products, SITE_URL);
+  checkKitchenPaths(sitemap, pagesModule.kitchenPaths(), SITE_URL);
   await writeFile(path.join(DIST, 'sitemap.xml'), sitemap);
 
   checkRewrites(vercel, written, pagesModule);
@@ -325,6 +337,27 @@ function checkPage(html, page, SITE_URL) {
  * Every page vercel.json sends traffic to must exist, or that address would answer 404; and every
  * aisle's page must have a rewrite, or it would be written and never served.
  */
+/** Adds site paths the API does not know about to its sitemap, once each. */
+function withPages(xml, paths, siteUrl) {
+  const base = siteUrl.replace(/\/$/, '');
+  const entries = paths
+    .map((p) => `${base}${p}`)
+    .filter((loc) => !xml.includes(`<loc>${loc}</loc>`))
+    .map((loc) => `  <url>\n    <loc>${escapeHtml(loc)}</loc>\n  </url>\n`)
+    .join('');
+  const close = xml.lastIndexOf('</urlset>');
+  if (close < 0) throw new Error('The API sitemap has no closing </urlset>.');
+  return xml.slice(0, close) + entries + xml.slice(close);
+}
+
+function checkKitchenPaths(xml, paths, siteUrl) {
+  const base = siteUrl.replace(/\/$/, '');
+  for (const p of paths) {
+    const count = xml.split(`<loc>${base}${p}</loc>`).length - 1;
+    if (count !== 1) throw new Error(`The sitemap lists ${p} ${count} times; expected once.`);
+  }
+}
+
 /** Refuses a sitemap that would tell search engines less than the shop actually has. */
 function checkSitemap(xml, products, siteUrl) {
   if (!xml.includes('<urlset')) throw new Error('The API sitemap is not a <urlset> document.');

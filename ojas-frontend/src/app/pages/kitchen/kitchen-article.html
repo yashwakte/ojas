@@ -1,0 +1,177 @@
+<div class="kitchen kitchen--article">
+  @if (recipe(); as r) {
+    <nav class="k-crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a routerLink="/">Home</a></li>
+        <li><a routerLink="/recipes">Recipes</a></li>
+        <li aria-current="page">{{ r.title }}</li>
+      </ol>
+    </nav>
+
+    <article class="k-article">
+      <header class="k-article-head">
+        <p class="k-eyebrow">{{ r.occasion }} recipe</p>
+        <h1>
+          {{ r.title }}
+          @if (r.marathi) {
+            <span class="k-marathi" lang="mr">{{ r.marathi }}</span>
+          }
+        </h1>
+        @for (paragraph of r.intro; track $index) {
+          <p class="k-lede">{{ paragraph }}</p>
+        }
+        <dl class="k-facts">
+          <div><dt>Prep</dt><dd>{{ r.prepMinutes }} min</dd></div>
+          <div><dt>Cook</dt><dd>{{ r.cookMinutes }} min</dd></div>
+          <div><dt>Total</dt><dd>{{ minutes() }} min</dd></div>
+          <div><dt>Makes</dt><dd>{{ r.makes }}</dd></div>
+        </dl>
+        @if (r.fromThePack) {
+          <p class="k-pack-note">
+            <mat-icon aria-hidden="true">verified</mat-icon>
+            This is the method printed on the Ojas pack.
+          </p>
+        }
+      </header>
+
+      <div class="k-recipe-body">
+        <section class="k-ingredients" aria-labelledby="ingredients-heading">
+          <h2 id="ingredients-heading">Ingredients</h2>
+          <ul>
+            @for (item of r.ingredients; track $index) {
+              <li>
+                @if (item.product) {
+                  <a [routerLink]="['/products', item.product]">{{ item.text }}</a>
+                } @else {
+                  {{ item.text }}
+                }
+              </li>
+            }
+          </ul>
+        </section>
+
+        <section class="k-method" aria-labelledby="method-heading">
+          <h2 id="method-heading">Method</h2>
+          <ol>
+            @for (step of r.steps; track $index) {
+              <li>{{ step }}</li>
+            }
+          </ol>
+
+          @if (r.tips.length) {
+            <h2>Tips</h2>
+            <ul class="k-tips">
+              @for (tip of r.tips; track $index) {
+                <li>{{ tip }}</li>
+              }
+            </ul>
+          }
+
+          @if (r.serveWith) {
+            <h2>Serve with</h2>
+            <p>{{ r.serveWith }}</p>
+          }
+        </section>
+      </div>
+    </article>
+  } @else if (guide(); as g) {
+    <nav class="k-crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a routerLink="/">Home</a></li>
+        <li><a routerLink="/recipes">Recipes &amp; guides</a></li>
+        <li aria-current="page">{{ g.title }}</li>
+      </ol>
+    </nav>
+
+    <article class="k-article k-guide">
+      <header class="k-article-head">
+        <p class="k-eyebrow">Kitchen guide</p>
+        <h1>{{ g.title }}</h1>
+        @for (paragraph of g.intro; track $index) {
+          <p class="k-lede">{{ paragraph }}</p>
+        }
+      </header>
+
+      @for (section of g.sections; track section.heading) {
+        <section class="k-guide-section">
+          <h2>{{ section.heading }}</h2>
+          @for (paragraph of section.paragraphs ?? []; track $index) {
+            <p>{{ paragraph }}</p>
+          }
+          @if (section.table; as table) {
+            <div class="k-table-wrap" tabindex="0" role="region" [attr.aria-label]="section.heading">
+              <table>
+                <caption>{{ table.caption }}</caption>
+                <thead>
+                  <tr>
+                    @for (cell of table.head; track $index) {
+                      <th scope="col">{{ cell }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of table.rows; track $index) {
+                    <tr>
+                      @for (cell of row; track $index; let first = $first) {
+                        @if (first) {
+                          <th scope="row">{{ cell }}</th>
+                        } @else {
+                          <td>{{ cell }}</td>
+                        }
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @if (section.bullets) {
+            <ul>
+              @for (bullet of section.bullets; track $index) {
+                <li>{{ bullet }}</li>
+              }
+            </ul>
+          }
+        </section>
+      }
+    </article>
+  } @else {
+    <div class="k-missing">
+      <h1>We don't have that recipe</h1>
+      <p>It may have moved. Every recipe and guide is on one page.</p>
+      <a routerLink="/recipes" class="k-cta-btn">See all recipes <mat-icon aria-hidden="true">arrow_forward</mat-icon></a>
+    </div>
+  }
+
+  @if (products().length) {
+    <section class="k-shop" aria-labelledby="shop-heading">
+      <h2 id="shop-heading">{{ recipe() ? 'Made with' : 'The flours in this guide' }}</h2>
+      <div class="k-shop-grid">
+        @for (p of products(); track p.id) {
+          <app-product-card [product]="p" (addToCart)="addToCart($event)" (buyNow)="buyNow($event)" />
+        }
+      </div>
+    </section>
+  }
+
+  @if (relatedGuides().length || moreRecipes().length) {
+    <section class="k-more" aria-labelledby="more-heading">
+      <h2 id="more-heading">{{ recipe() ? 'More to cook' : 'Recipes from this guide' }}</h2>
+      <ul class="k-more-list">
+        @for (g of relatedGuides(); track g.slug) {
+          <li>
+            <a [routerLink]="['/guides', g.slug]"><mat-icon aria-hidden="true">menu_book</mat-icon>{{ g.title }}</a>
+          </li>
+        }
+        @for (m of moreRecipes(); track m.slug) {
+          <li>
+            <a [routerLink]="['/recipes', m.slug]"><mat-icon aria-hidden="true">restaurant</mat-icon>{{ m.title }}</a>
+          </li>
+        }
+        <li>
+          <a routerLink="/recipes"><mat-icon aria-hidden="true">arrow_forward</mat-icon>All recipes and guides</a>
+        </li>
+      </ul>
+    </section>
+  }
+</div>

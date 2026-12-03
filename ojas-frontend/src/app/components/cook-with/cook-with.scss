@@ -1,0 +1,52 @@
+:host {
+  display: block;
+}
+
+.cook-with {
+  margin-bottom: 24px;
+
+  h3 {
+    font-family: 'Poppins', sans-serif;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--ojas-text);
+    margin: 0 0 8px;
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--ojas-border);
+    background: #fff;
+    color: var(--ojas-text);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: border-color var(--ojas-transition);
+
+    &:hover,
+    &:focus-visible {
+      border-color: var(--ojas-orange);
+    }
+  }
+
+  mat-icon {
+    color: #b33d00;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+}
