@@ -29,6 +29,7 @@
  *   about/, offers/, contact/, terms/, refunds/, privacy/
  *   catalogue.json                 → read by the app at start-up (ProductService), so the shelves
  *                                    are filled from the CDN instead of waiting on the API
+ *   sitemap.xml                    → the API's own sitemap, copied here at build time
  *
  * A product added after the build simply falls through to app-shell.html, exactly as every page
  * did before; the daily scheduled deploy picks it up.
@@ -120,12 +121,19 @@ async function main() {
   // Same response the product pages above were written from, so the two can never disagree.
   await writeFile(path.join(DIST, 'catalogue.json'), JSON.stringify(products));
 
+  // The sitemap used to be proxied to the API on every request. A crawler asking for it while the
+  // API slept waited 20-30 s for an answer, and Google slows its crawling of sites that answer
+  // slowly. Copied here, it is a static file on the CDN, as fresh as the daily rebuild.
+  const sitemap = await fetchText(`${apiBase}/seo/sitemap.xml`);
+  checkSitemap(sitemap, products, SITE_URL);
+  await writeFile(path.join(DIST, 'sitemap.xml'), sitemap);
+
   checkRewrites(vercel, written, pagesModule);
 
   const productPages = pages.filter((p) => p.route.startsWith('/products/')).length;
   console.log(
     `[prerender] Wrote ${pages.length} pages (${productPages} product addresses for ${products.length} ` +
-      `products), llms.txt and catalogue.json in ${((Date.now() - started) / 1000).toFixed(1)}s.`,
+      `products), llms.txt, catalogue.json and sitemap.xml in ${((Date.now() - started) / 1000).toFixed(1)}s.`,
   );
 }
 
@@ -161,15 +169,19 @@ function apiBaseFrom(vercel) {
 }
 
 async function fetchJson(url) {
+  return JSON.parse(await fetchText(url, 'application/json'));
+}
+
+async function fetchText(url, accept = '*/*') {
   let lastError;
   for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
     try {
       const response = await fetch(url, {
-        headers: { accept: 'application/json', 'user-agent': 'ojas-prerender' },
+        headers: { accept, 'user-agent': 'ojas-prerender' },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
+      return await response.text();
     } catch (error) {
       lastError = error;
       console.warn(`[prerender] ${url} — attempt ${attempt} of ${FETCH_ATTEMPTS} failed: ${error.message}`);
@@ -313,8 +325,25 @@ function checkPage(html, page, SITE_URL) {
  * Every page vercel.json sends traffic to must exist, or that address would answer 404; and every
  * aisle's page must have a rewrite, or it would be written and never served.
  */
+/** Refuses a sitemap that would tell search engines less than the shop actually has. */
+function checkSitemap(xml, products, siteUrl) {
+  if (!xml.includes('<urlset')) throw new Error('The API sitemap is not a <urlset> document.');
+  const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  const base = siteUrl.replace(/\/$/, '');
+  const foreign = locs.filter((loc) => !loc.startsWith(`${base}/`) && loc !== base);
+  if (foreign.length > 0) throw new Error(`The sitemap lists addresses off ${base}: ${foreign.slice(0, 3).join(', ')}`);
+  const listed = products.filter((p) => p.isListed !== false && p.slug);
+  const missing = listed.filter((p) => !locs.includes(`${base}/products/${p.slug}`));
+  if (missing.length > 0) {
+    throw new Error(`The sitemap leaves out ${missing.length} listed product(s), e.g. ${missing[0].slug}.`);
+  }
+}
+
 function checkRewrites(vercel, written, { PRODUCT_CATEGORIES, categoryFile, ALL_PRODUCTS_FILE }) {
   const rules = vercel.rewrites ?? [];
+  if (rules.some((r) => r.source === '/sitemap.xml')) {
+    throw new Error('vercel.json still rewrites /sitemap.xml to the API; this build writes it as a static file.');
+  }
   const local = new Set();
   for (const rule of rules) {
     const destination = rule.destination;

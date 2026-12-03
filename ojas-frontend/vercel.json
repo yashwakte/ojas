@@ -19,7 +19,7 @@
       ]
     },
     {
-      "source": "/(catalogue.json|llms.txt)",
+      "source": "/(catalogue.json|sitemap.xml|llms.txt)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
@@ -32,7 +32,6 @@
     }
   ],
   "rewrites": [
-    { "source": "/sitemap.xml", "destination": "https://ojas-api-kl2q.onrender.com/api/seo/sitemap.xml" },
     { "source": "/api/(.*)", "destination": "https://ojas-api-kl2q.onrender.com/api/$1" },
     { "source": "/products", "has": [{ "type": "query", "key": "category", "value": "^Everyday(?: |\\+|%20)Flours$" }], "destination": "/_pages/category-everyday-flours.html" },
     { "source": "/products", "has": [{ "type": "query", "key": "category", "value": "^Traditional(?: |\\+|%20)(?:&|%26)(?: |\\+|%20)Festive$" }], "destination": "/_pages/category-traditional-and-festive.html" },

@@ -10,8 +10,9 @@ using OjasApi.Services;
 namespace OjasApi.Controllers;
 
 /// <summary>
-/// What search engines are told about the shop. The sitemap is served to them at
-/// www.ojasaata.com/sitemap.xml, through a rewrite in the storefront's vercel.json.
+/// What search engines are told about the shop. The storefront build (ojas-frontend/tools/
+/// prerender.mjs) reads the sitemap from here and publishes it as a static file at
+/// www.ojasaata.com/sitemap.xml, so a crawler never waits on this API waking up.
 ///
 /// Built from the live catalogue rather than written by hand, because a sitemap that has to be
 /// remembered is a sitemap that goes stale: every product the owner lists appears in it on its
