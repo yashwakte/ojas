@@ -12,9 +12,16 @@ name: Keep the API awake
 # on its own - one more free service in the workspace and every one of them would be suspended
 # until the month ends. 06:30-23:40 IST is ~17 hours a day, ~530 a month.
 #
-# This is a stopgap. The real fix is a paid, always-on instance (Render Starter, or the Azure plan
-# proposed in September 2026), after which this workflow should be deleted. GitHub may delay
-# scheduled runs when it is busy, so an occasional cold start can still slip through.
+# IT DOES NOT WORK AS A KEEP-AWAKE, measured 2026-12-03: GitHub ran this "every 5 minutes"
+# schedule only 2-3 times a DAY between 16 Nov and 2 Dec (gh run list --workflow
+# keep-api-warm.yml), and the API answered its first request at 21:43 IST that evening in 22.7 s.
+# GitHub treats cron schedules as best-effort and drops most runs of frequent ones. It stays only
+# as a harmless backup.
+#
+# What keeps the API awake (chosen 2026-12-03): a cron-job.org job, free, calling
+# https://ojas-api-kl2q.onrender.com/health every 5 minutes from 06:00 to 23:55 IST - a dedicated
+# scheduler that actually runs on time. If the shop ever moves to Render Starter (always on), delete
+# both this file and that job.
 #
 # Free for this repository: Actions minutes are not billed on public repositories.
 
