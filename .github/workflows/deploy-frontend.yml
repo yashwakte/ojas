@@ -76,3 +76,26 @@ jobs:
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      # IndexNow tells Bing - whose index also feeds Copilot and DuckDuckGo, and has been reported
+      # to feed ChatGPT's search - that these pages exist or changed, instead of waiting weeks for a
+      # crawler to come by. Open protocol, no account: ownership is proved by the key file the site
+      # serves at /<key>.txt (ojas-frontend/public). The URL list is the live sitemap the deploy
+      # above just published. Never fails the deploy - the site is already live by this point.
+      - name: Tell search engines about the pages (IndexNow)
+        continue-on-error: true
+        env:
+          INDEXNOW_KEY: 655a84ba83b367c5085ed2085812e39f
+        run: |
+          site=https://www.ojasaata.com
+          curl -sf --max-time 30 "$site/$INDEXNOW_KEY.txt" | grep -qx "$INDEXNOW_KEY" \
+            || { echo "Key file not live yet; skipping."; exit 0; }
+          urls=$(curl -sf --max-time 30 "$site/sitemap.xml" | grep -o '<loc>[^<]*' | sed 's/<loc>//' \
+            | sed 's/&amp;/\&/g' | jq -R . | jq -s .)
+          jq -n --arg key "$INDEXNOW_KEY" --argjson urls "$urls" \
+            '{host:"www.ojasaata.com", key:$key, keyLocation:("https://www.ojasaata.com/"+$key+".txt"), urlList:$urls}' \
+            > indexnow.json
+          echo "Submitting $(jq '.urlList|length' indexnow.json) URLs"
+          curl -s -o /dev/null -w "IndexNow answered HTTP %{http_code}\n" -X POST \
+            -H "Content-Type: application/json; charset=utf-8" \
+            --data @indexnow.json https://api.indexnow.org/indexnow
