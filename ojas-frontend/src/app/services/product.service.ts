@@ -1,4 +1,4 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, InjectionToken, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { map, Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
@@ -10,8 +10,26 @@ import {
 import { packShotSrc } from '../constants/pack-shots';
 import { PRODUCT_CATEGORIES, ProductCategory, normalizeCategory } from '../constants/product-categories';
 
+/**
+ * Where the build's copy of the catalogue is served, or null where there is none.
+ *
+ * tools/prerender.mjs writes it as a static file next to the pages, from the same API response it
+ * builds the product pages from - so it is exactly as fresh as the site (rebuilt every morning and
+ * on every deploy), and it comes from the CDN in well under a second whatever state the API is in.
+ * Development and unit tests have no build output, so they have no snapshot.
+ */
+export const CATALOGUE_SNAPSHOT_URL = new InjectionToken<string | null>('CATALOGUE_SNAPSHOT_URL', {
+  providedIn: 'root',
+  factory: () => (environment.production ? '/catalogue.json' : null),
+});
+
 @Injectable({ providedIn: 'root' })
 export class ProductService {
+  private readonly snapshotUrl = inject(CATALOGUE_SNAPSHOT_URL);
+  /** True once the API itself has answered; from then on the build's snapshot is never applied. */
+  private liveLoaded = false;
+  /** True while the products on screen are the build's snapshot rather than the API's answer. */
+  private showingSnapshot = false;
   private readonly apiUrl = `${environment.apiUrl}/products`;
   private readonly _products = signal<Product[]>([]);
   private readonly _loading = signal(false);
@@ -47,6 +65,7 @@ export class ProductService {
 
   constructor(private http: HttpClient) {
     this.loadProducts();
+    this.loadSnapshot();
 
     // The catalogue is fetched once per tab, and a storefront tab is routinely left open for
     // hours - so a price the owner changed at noon was still the old one in a tab opened that
@@ -73,16 +92,60 @@ export class ProductService {
     this._loading.set(true);
     this._error.set(null);
     this.bypassCache = options?.bypassCache ?? false;
+    // The admin console edits what it shows. A form filled from this morning's snapshot and saved
+    // would quietly put back any change made since, so staff wait for the live list instead.
+    if (this.bypassCache && this.showingSnapshot) {
+      this.showingSnapshot = false;
+      this._products.set([]);
+    }
     this.http.get<Product[]>(this.apiUrl, { params: this.cacheParams() }).subscribe({
       next: (products) => {
+        this.liveLoaded = true;
+        this.showingSnapshot = false;
         this._products.set(products.map((product) => this.normalizeProduct(product)));
         this._loading.set(false);
         this.lastLoadedAt = Date.now();
       },
       error: () => {
-        this._error.set('Failed to load products');
+        // With the build's snapshot already on screen there is still a shop to show, so the
+        // failure is not the customer's problem: keep the shelves, and the tab-return re-check
+        // tries the API again.
+        if (this._products().length === 0 || this.bypassCache) {
+          this._error.set('Failed to load products');
+        }
         this._loading.set(false);
       },
+    });
+  }
+
+  /**
+   * Puts the build's copy of the catalogue on screen while the API is still answering.
+   *
+   * WHY. The API runs on an instance that sleeps when the shop is quiet and takes 20-30 s to wake.
+   * Every product grid, product page and pack shot used to wait for it: a visitor from an
+   * Instagram link stared at empty cards for that long, and most of them left. Shops that feel
+   * instant (Blinkit, Swiggy) never let the first paint wait on an origin server.
+   *
+   * WHAT THE CUSTOMER SEES. This morning's catalogue immediately, then the live one the moment the
+   * API answers - which wins whenever it arrives, and from then on the snapshot is ignored. With
+   * the API awake that is under a second, so an owner's edit still reaches customers as fast as
+   * before. The snapshot can only ever be shown during a cold start, and it can never decide a
+   * price: the cart and checkout quote from the API.
+   */
+  private loadSnapshot(): void {
+    if (!this.snapshotUrl) return;
+    this.http.get<Product[]>(this.snapshotUrl).subscribe({
+      next: (products) => {
+        if (this.liveLoaded || this.bypassCache) return;
+        if (!Array.isArray(products) || products.length === 0) return;
+        this.showingSnapshot = true;
+        this._products.set(products.map((product) => this.normalizeProduct(product)));
+        this._loading.set(false);
+        this._error.set(null);
+      },
+      // No snapshot (a build without one, or an offline moment) only means waiting for the API,
+      // exactly as before it existed.
+      error: () => {},
     });
   }
 
@@ -96,6 +159,8 @@ export class ProductService {
     this.lastLoadedAt = now;
     this.http.get<Product[]>(this.apiUrl, { params: this.cacheParams() }).subscribe({
       next: (products) => {
+        this.liveLoaded = true;
+        this.showingSnapshot = false;
         const fresh = products.map((product) => this.normalizeProduct(product));
         // Only swap when something changed, so an unchanged catalogue does not re-render the page.
         if (JSON.stringify(fresh) !== JSON.stringify(this._products())) this._products.set(fresh);

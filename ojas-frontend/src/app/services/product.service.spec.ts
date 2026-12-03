@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ProductService } from './product.service';
+import { CATALOGUE_SNAPSHOT_URL, ProductService } from './product.service';
 import { environment } from '../../environments/environment';
 import { Product } from '../models/interfaces';
 
@@ -256,3 +256,87 @@ describe('ProductService', () => {
     });
   });
 });
+
+describe('ProductService catalogue snapshot', () => {
+  let service: ProductService;
+  let httpMock: HttpTestingController;
+  const SNAPSHOT = '/catalogue.json';
+  const product = (id: string, price: number): any => ({
+    id,
+    name: `Flour ${id}`,
+    description: 'd',
+    price,
+    category: 'Everyday Flours',
+    weight: '500g',
+    createdAt: '2026-01-01',
+  });
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: CATALOGUE_SNAPSHOT_URL, useValue: SNAPSHOT },
+      ],
+    });
+    service = TestBed.inject(ProductService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  const live = () => httpMock.expectOne((r) => r.url === environment.apiUrl + '/products');
+
+  it('shows the snapshot while the API is still answering, then replaces it with the live list', () => {
+    const apiRequest = live();
+    httpMock.expectOne(SNAPSHOT).flush([product('a', 50)]);
+
+    expect(service.loading()).toBeFalse();
+    expect(service.products().map((p) => p.price)).toEqual([50]);
+
+    apiRequest.flush([product('a', 60), product('b', 70)]);
+    expect(service.products().map((p) => p.price)).toEqual([60, 70]);
+  });
+
+  it('never lets a late snapshot overwrite the live list', () => {
+    live().flush([product('a', 60)]);
+    httpMock.expectOne(SNAPSHOT).flush([product('a', 50)]);
+
+    expect(service.products().map((p) => p.price)).toEqual([60]);
+  });
+
+  it('keeps the snapshot on screen, with no error, when the API fails', () => {
+    const apiRequest = live();
+    httpMock.expectOne(SNAPSHOT).flush([product('a', 50)]);
+    apiRequest.flush('down', { status: 504, statusText: 'Gateway Timeout' });
+
+    expect(service.error()).toBeNull();
+    expect(service.products().length).toBe(1);
+  });
+
+  it('makes the admin console wait for the live list instead of editing the snapshot', () => {
+    live();
+    httpMock.expectOne(SNAPSHOT).flush([product('a', 50)]);
+
+    service.loadProducts({ bypassCache: true });
+    expect(service.products()).toEqual([]);
+    expect(service.loading()).toBeTrue();
+
+    httpMock.expectOne((r) => r.url === environment.apiUrl + '/products' && r.params.has('_')).flush([
+      product('a', 60),
+    ]);
+    expect(service.products().map((p) => p.price)).toEqual([60]);
+  });
+
+  it('shows an error to the admin console when the live list fails, snapshot or not', () => {
+    live();
+    httpMock.expectOne(SNAPSHOT).flush([product('a', 50)]);
+    service.loadProducts({ bypassCache: true });
+    httpMock
+      .expectOne((r) => r.params.has('_'))
+      .flush('down', { status: 504, statusText: 'Gateway Timeout' });
+
+    expect(service.error()).toBe('Failed to load products');
+  });
+});
+

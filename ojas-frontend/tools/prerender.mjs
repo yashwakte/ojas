@@ -27,6 +27,8 @@
  *   _pages/category-<aisle>.html   → /products?category=…     (rewrite on the query)
  *   products/<slug>/index.html     → /products/<slug>         (and the same under the product id)
  *   about/, offers/, contact/, terms/, refunds/, privacy/
+ *   catalogue.json                 → read by the app at start-up (ProductService), so the shelves
+ *                                    are filled from the CDN instead of waiting on the API
  *
  * A product added after the build simply falls through to app-shell.html, exactly as every page
  * did before; the daily scheduled deploy picks it up.
@@ -114,12 +116,16 @@ async function main() {
 
   await writeFile(path.join(DIST, 'llms.txt'), buildLlmsTxt({ products, topReviews }));
 
+  // The catalogue exactly as the API answered, for ProductService to show while the API wakes.
+  // Same response the product pages above were written from, so the two can never disagree.
+  await writeFile(path.join(DIST, 'catalogue.json'), JSON.stringify(products));
+
   checkRewrites(vercel, written, pagesModule);
 
   const productPages = pages.filter((p) => p.route.startsWith('/products/')).length;
   console.log(
     `[prerender] Wrote ${pages.length} pages (${productPages} product addresses for ${products.length} ` +
-      `products) and llms.txt in ${((Date.now() - started) / 1000).toFixed(1)}s.`,
+      `products), llms.txt and catalogue.json in ${((Date.now() - started) / 1000).toFixed(1)}s.`,
   );
 }
 
