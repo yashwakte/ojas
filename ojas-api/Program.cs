@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using OjasApi.Configuration;
 using OjasApi.Data;
 using OjasApi.Models;
@@ -144,6 +145,13 @@ else
 }
 builder.Services.AddHttpClient<Msg91WidgetVerifier>();
 builder.Services.AddHttpClient<ITurnstileVerifier, CloudflareTurnstileVerifier>();
+
+// Pings the API's own public /health every 5 minutes, 06:00-24:00 IST, so Render's free plan
+// does not put it to sleep while customers shop. Off wherever RENDER_EXTERNAL_URL is unset
+// (local runs, tests). See KeepAwakeService for why it lives here and not in an outside scheduler.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient<KeepAwakeService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<KeepAwakeService>());
 
 // JWT Authentication
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

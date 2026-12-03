@@ -1,4 +1,7 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using OjasApi.Services;
 using Shouldly;
 
 namespace OjasApi.Tests.Integration;
@@ -45,5 +48,15 @@ public class HealthCheckTests : IDisposable
 
         response.StatusCode.ShouldNotBe(HttpStatusCode.Unauthorized);
         response.StatusCode.ShouldNotBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public void KeepAwake_IsRegistered_ButOff_WithoutAPublicAddress()
+    {
+        // The real wiring from Program.cs: the keep-awake timer is one of the app's hosted
+        // services, and a run with no RENDER_EXTERNAL_URL (this one, or a developer's machine)
+        // has no address to ping - so tests and local runs never call production.
+        var keepAwake = _factory.Services.GetServices<IHostedService>().OfType<KeepAwakeService>().ShouldHaveSingleItem();
+        keepAwake.HealthUrl.ShouldBeNull();
     }
 }
