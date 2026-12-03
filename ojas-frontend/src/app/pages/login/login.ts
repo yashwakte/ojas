@@ -11,6 +11,7 @@ import { TurnstileWidget } from '../../components/turnstile-widget/turnstile-wid
 import { SlowHint } from '../../components/slow-hint/slow-hint';
 import { AuthService } from '../../services/auth.service';
 import { timeout } from 'rxjs';
+import { AUTH_REQUEST_TIMEOUT_MS } from '../../constants/api-timeouts';
 
 @Component({
   selector: 'app-login',
@@ -100,7 +101,7 @@ export class Login implements OnDestroy {
 
     this.auth
       .login({ ...this.loginForm.value, turnstileToken: this.turnstileToken })
-      .pipe(timeout(35000))
+      .pipe(timeout(AUTH_REQUEST_TIMEOUT_MS))
       .subscribe({
         next: (res) => {
           this.clearSlowTimer();

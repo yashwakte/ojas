@@ -14,6 +14,7 @@ import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { timeout } from 'rxjs';
+import { AUTH_REQUEST_TIMEOUT_MS } from '../../constants/api-timeouts';
 import { AuthService } from '../../services/auth.service';
 import { Msg91WidgetService } from '../../services/msg91-widget.service';
 import { DigitsOnlyDirective } from '../../directives/digits-only.directive';
@@ -25,7 +26,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MIN_PASSWORD_LENGTH = 10;
 const RESEND_COOLDOWN_SECONDS = 30;
 /** Generous for the same reason as login's: a cold API instance can take a while to answer. */
-const REQUEST_TIMEOUT_MS = 35_000;
+const REQUEST_TIMEOUT_MS = AUTH_REQUEST_TIMEOUT_MS;
 
 /**
  * Step one of checkout for a customer who is not signed in: the mobile number, a text code to

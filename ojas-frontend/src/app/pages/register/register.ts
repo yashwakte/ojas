@@ -18,14 +18,14 @@ import { AuthService } from '../../services/auth.service';
 import { Msg91WidgetService } from '../../services/msg91-widget.service';
 import { AuthResponse } from '../../models/interfaces';
 import { timeout } from 'rxjs';
+import { AUTH_REQUEST_TIMEOUT_MS } from '../../constants/api-timeouts';
 import { DigitsOnlyDirective } from '../../directives/digits-only.directive';
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
-/** Matches the login form. A cold Render instance can take ~30s to answer its first request, and
- * an 8s ceiling here used to fail registration outright on exactly the slow connections and cold
- * starts this needs to survive - while login, on 35s, would have waited and succeeded. */
-const REQUEST_TIMEOUT_MS = 35_000;
+/** Matches the login form - see AUTH_REQUEST_TIMEOUT_MS. An 8s ceiling here used to fail
+ * registration outright on exactly the slow connections and cold starts this needs to survive. */
+const REQUEST_TIMEOUT_MS = AUTH_REQUEST_TIMEOUT_MS;
 /** How long a request may run before the wait is acknowledged on screen. */
 const SLOW_REQUEST_MS = 5_000;
 
