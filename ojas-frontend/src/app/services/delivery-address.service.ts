@@ -70,7 +70,10 @@ export class DeliveryAddressService {
         this.users
           .saveAddress({
             label: guestAddress.label,
-            phone: guestAddress.phone,
+            // A guest picks an address before we know their number; the account's own fills the
+            // gap. Without it the API refused the save (phone is required) and the address the
+            // customer chose was never kept.
+            phone: guestAddress.phone || this.auth.user()?.phone || '',
             fullAddress: guestAddress.fullAddress,
             latitude: guestAddress.latitude,
             longitude: guestAddress.longitude,

@@ -1,30 +1,24 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { AuthService } from '../../services/auth.service';
 import { DeliveryAddressService } from '../../services/delivery-address.service';
 import { DeliveryChargesService } from '../../services/delivery-charges.service';
 import { UserService } from '../../services/user.service';
 import { SavedAddress } from '../../models/interfaces';
-import { MapPicker } from '../map-picker/map-picker';
-import {
-  DEFAULT_CITY,
-  DEFAULT_STATE,
-  SERVICEABLE_STATES,
-  citiesForState,
-  isValidPunePincode,
-  pincodeError,
-} from '../../constants/serviceable-locations';
-import { DigitsOnlyDirective } from '../../directives/digits-only.directive';
+import { QuickAddress, QuickAddressValue } from '../quick-address/quick-address';
 
 /**
  * The single "where should we deliver?" surface — used both for the post-login
  * prompt and the "Deliver to" control on a product page, so the two can never
  * disagree about what the customer picked.
+ *
+ * Adding an address is the shared quick form: pin, flat number, done. The label is "Home" (the
+ * server makes it "Home 2" when there already is one) and the phone is the account's own, because
+ * asking for either was two more fields between a customer and their order.
  */
 @Component({
   selector: 'app-address-picker',
-  imports: [DigitsOnlyDirective, FormsModule, MatIconModule, MapPicker],
+  imports: [MatIconModule, QuickAddress],
   templateUrl: './address-picker.html',
   styleUrl: './address-picker.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,58 +32,25 @@ export class AddressPicker {
   protected readonly saved = signal<SavedAddress[]>([]);
   protected readonly loadingSaved = signal(false);
   protected readonly addingNew = signal(false);
-  protected readonly pinned = signal<{ lat: number; lng: number } | null>(null);
+  protected readonly saving = signal(false);
   protected readonly saveError = signal('');
-
-  protected readonly serviceableStates = SERVICEABLE_STATES;
-  protected label = 'Home';
-  /** Defaults to the account phone when the form opens, so most addresses
-   * need no extra typing - a customer only edits it for a different contact
-   * (e.g. an office address someone else answers calls at). */
-  protected phone = '';
-  protected houseNo = '';
-  protected area = '';
-  protected city = DEFAULT_CITY;
-  protected state = DEFAULT_STATE;
-  protected pincode = '';
 
   protected readonly open = this.addresses.pickerOpen;
 
-  protected readonly cities = computed(() => citiesForState(this.state));
-
-  protected readonly canSaveNew = computed(
-    () =>
-      !!this.pinned() &&
-      this.phone.trim().length >= 10 &&
-      this.houseNo.trim().length > 0 &&
-      this.area.trim().length > 0 &&
-      isValidPunePincode(this.pincode.trim()),
+  /** Signed in without a number on file (an old email account): the rider still needs one. */
+  protected readonly needsPhone = computed(
+    () => this.auth.isLoggedIn() && (this.auth.user()?.phone ?? '').trim().length < 10,
   );
-
-  /**
-   * Why the pincode is being refused, or null. Bound to the field rather than to the save button,
-   * because the save button is disabled by any of five fields and so can never explain itself.
-   *
-   * A plain getter, not a computed: `pincode` is a template-driven `[(ngModel)]` string, not a
-   * signal, so a computed would never re-evaluate as it is typed.
-   */
-  protected get pincodeMessage(): string | null {
-    return pincodeError(this.pincode);
-  }
 
   constructor() {
     effect(() => {
       if (this.open() && this.auth.isLoggedIn()) {
         this.loadSaved();
+      } else if (this.open()) {
+        // A guest has nothing saved to choose from.
+        this.startAddingNew();
       }
     });
-  }
-
-  protected onStateChange(): void {
-    const cities = citiesForState(this.state);
-    if (!cities.includes(this.city)) {
-      this.city = cities[0] ?? '';
-    }
   }
 
   protected choose(address: SavedAddress): void {
@@ -100,50 +61,26 @@ export class AddressPicker {
   protected startAddingNew(): void {
     this.addingNew.set(true);
     this.saveError.set('');
-    this.phone = this.auth.user()?.phone ?? '';
   }
 
-  protected onPinned(location: { lat: number; lng: number; address?: string }): void {
-    this.pinned.set({ lat: location.lat, lng: location.lng });
-
-    // Reverse-geocoded label saves re-typing the locality; house number is the
-    // one thing a map can never know, so that stays theirs to fill in.
-    if (location.address && !this.area.trim()) {
-      this.area = location.address;
-    }
-    const pin = location.address?.match(/\b(\d{6})\b/)?.[1];
-    if (pin && !this.pincode.trim()) {
-      this.pincode = pin;
-    }
-  }
-
-  protected saveNew(): void {
-    const pin = this.pinned();
-    if (!pin || !this.canSaveNew()) return;
-
-    const fullAddress = [
-      this.houseNo.trim(),
-      this.area.trim(),
-      this.city,
-      `${this.state} - ${this.pincode.trim()}`,
-    ]
-      .filter(Boolean)
-      .join(', ');
-
+  protected onSubmitted(value: QuickAddressValue): void {
     const address: SavedAddress = {
-      label: this.label.trim() || 'Home',
-      phone: this.phone.trim(),
-      fullAddress,
-      latitude: pin.lat,
-      longitude: pin.lng,
+      label: 'Home',
+      phone: value.phone ?? this.auth.user()?.phone ?? '',
+      fullAddress: value.fullAddress,
+      latitude: value.latitude,
+      longitude: value.longitude,
       isDefault: this.saved().length === 0,
     };
 
     // Confirm serviceability before committing, so a rejected address never
     // becomes the one we quote delivery against.
-    this.deliveryCharges.previewCharge(pin.lat, pin.lng).subscribe({
+    this.saving.set(true);
+    this.saveError.set('');
+    this.deliveryCharges.previewCharge(value.latitude, value.longitude).subscribe({
       next: (quote) => {
         if (!quote.isServiceable) {
+          this.saving.set(false);
           this.saveError.set(
             `That address is about ${quote.distanceKm.toFixed(1)} km away and we deliver within ${quote.maxRadiusKm} km.`,
           );
@@ -155,25 +92,39 @@ export class AddressPicker {
     });
   }
 
+  protected onFormCancelled(): void {
+    if (this.saved().length) this.addingNew.set(false);
+    else this.close();
+  }
+
   protected close(): void {
     this.addresses.closePicker();
     this.resetForm();
   }
 
   private commit(address: SavedAddress): void {
-    // Persist to the account when signed in; guests keep it locally until checkout.
-    if (this.auth.isLoggedIn()) {
-      this.users
-        .saveAddress({
-          label: address.label,
-          phone: address.phone,
-          fullAddress: address.fullAddress,
-          latitude: address.latitude,
-          longitude: address.longitude,
-          isDefault: address.isDefault,
-        })
-        .subscribe({ error: () => {} });
+    // Guests keep it on this device; it moves to their account when they sign in.
+    if (!this.auth.isLoggedIn()) {
+      this.finish(address);
+      return;
     }
+    this.users
+      .saveAddress({
+        label: address.label,
+        phone: address.phone,
+        fullAddress: address.fullAddress,
+        latitude: address.latitude,
+        longitude: address.longitude,
+        isDefault: address.isDefault,
+      })
+      .subscribe({
+        // Select it under the label the server stored, or the chips would show a "Home" twice.
+        next: (res) => this.finish({ ...address, label: res?.label || address.label }),
+        error: () => this.finish(address),
+      });
+  }
+
+  private finish(address: SavedAddress): void {
     this.addresses.select(address);
     this.addresses.closePicker();
     this.resetForm();
@@ -181,13 +132,8 @@ export class AddressPicker {
 
   private resetForm(): void {
     this.addingNew.set(false);
-    this.pinned.set(null);
+    this.saving.set(false);
     this.saveError.set('');
-    this.houseNo = '';
-    this.area = '';
-    this.pincode = '';
-    this.label = 'Home';
-    this.phone = '';
   }
 
   private loadSaved(): void {

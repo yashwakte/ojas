@@ -49,7 +49,8 @@ export class UserService {
   }
 
   saveAddress(request: SaveAddressRequest) {
-    return this.http.post(`${this.baseUrl}/addresses`, request);
+    // `label` is the one the server actually stored - "Home 2" when "Home" was already taken.
+    return this.http.post<{ message: string; label?: string }>(`${this.baseUrl}/addresses`, request);
   }
 
   deleteAddress(index: number) {

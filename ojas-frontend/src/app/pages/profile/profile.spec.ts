@@ -248,7 +248,7 @@ describe('Profile', () => {
   });
 
   it('addAddress composes the address and saves it, then resets and reloads on success', () => {
-    userServiceSpy.saveAddress.and.returnValue(of({}));
+    userServiceSpy.saveAddress.and.returnValue(of({ message: 'ok' }));
     const fixture = create();
     fixture.componentInstance.newLabel = 'Home';
     fixture.componentInstance.newPhone = '9876543210';
@@ -329,7 +329,7 @@ describe('Profile', () => {
 
   it('saveEditAddress deletes the old entry, re-saves, and reloads on success', () => {
     userServiceSpy.deleteAddress.and.returnValue(of({}));
-    userServiceSpy.saveAddress.and.returnValue(of({}));
+    userServiceSpy.saveAddress.and.returnValue(of({ message: 'ok' }));
     const fixture = create();
     fixture.componentInstance.startEditAddress(0);
 

@@ -67,7 +67,9 @@
   }
 
   <div class="map-picker-actions">
-    <button type="button" class="cancel-btn" (click)="cancel()">Cancel</button>
+    @if (showCancel) {
+      <button type="button" class="cancel-btn" (click)="cancel()">Cancel</button>
+    }
     <button
       type="button"
       class="confirm-btn"

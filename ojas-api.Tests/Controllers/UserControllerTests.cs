@@ -174,6 +174,7 @@ public class UserControllerTests
     [Fact]
     public async Task AddAddress_IssuesThreeUpdates_WhenMarkedDefault_ToClearOtherDefaultsFirst()
     {
+        _usersMock.SetupFind(new List<User> { MakeUser(addresses: []) });
         var request = new SaveAddressRequest("Home", "123 Main St", 18.5, 73.8, true, "9123456780");
 
         var result = await _sut.AddAddress(request);
@@ -187,6 +188,7 @@ public class UserControllerTests
     [Fact]
     public async Task AddAddress_IssuesTwoUpdates_WhenNotDefault()
     {
+        _usersMock.SetupFind(new List<User> { MakeUser(addresses: []) });
         var request = new SaveAddressRequest("Work", "456 Side St", 18.6, 73.9, false, "9123456781");
 
         var result = await _sut.AddAddress(request);
@@ -195,6 +197,22 @@ public class UserControllerTests
         _usersMock.Verify(
             c => c.UpdateOneAsync(It.IsAny<FilterDefinition<User>>(), It.IsAny<UpdateDefinition<User>>(), It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()),
             Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task AddAddress_NamesASecondHome_Home2_SoBothStayReachable()
+    {
+        // Addresses are picked by label; two called "Home" made one of them unreachable.
+        _usersMock.SetupFind(new List<User>
+        {
+            MakeUser(addresses: [new() { Label = "Home", FullAddress = "A", Latitude = 1, Longitude = 1 }]),
+        });
+        var request = new SaveAddressRequest("Home", "B-402, Sangvi", 18.6, 73.9, false, "9123456781");
+
+        var result = await _sut.AddAddress(request);
+
+        var ok = result.ShouldBeOfType<OkObjectResult>();
+        ok.Value!.GetType().GetProperty("label")!.GetValue(ok.Value).ShouldBe("Home 2");
     }
 
     // ---------- DeleteAddress ----------

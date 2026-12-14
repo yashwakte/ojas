@@ -1,0 +1,113 @@
+@if (step() === 'pin') {
+  <app-map-picker
+    [initialLat]="pin()?.lat ?? null"
+    [initialLng]="pin()?.lng ?? null"
+    [enforceServiceArea]="true"
+    [showCancel]="cancellable() || !!pin()"
+    instructionText="Tap “Use current location”, or search your area, then drag the map so the pin sits on your door."
+    confirmLabel="Confirm location"
+    (locationConfirmed)="onPinned($event)"
+    (cancelled)="onMapCancelled()"
+  />
+} @else {
+  <form class="qa-form" (ngSubmit)="submit()" novalidate>
+    <div class="qa-pinned">
+      <mat-icon>location_on</mat-icon>
+      <span class="qa-pinned-text">{{ pin()?.label || 'Location pinned' }}</span>
+      <button type="button" class="qa-link" (click)="repin()">Change</button>
+    </div>
+
+    <div class="qa-field">
+      <label for="qaHouse">Flat / house no. &amp; building</label>
+      <input
+        id="qaHouse"
+        name="house"
+        type="text"
+        autocomplete="address-line1"
+        placeholder="e.g. B-402, Sai Heights"
+        [ngModel]="house()"
+        (ngModelChange)="house.set($event)"
+        (blur)="houseTouched.set(true)"
+        [attr.aria-invalid]="houseTouched() && !house().trim() ? 'true' : null"
+        [attr.aria-describedby]="houseTouched() && !house().trim() ? 'qaHouseError' : null"
+      />
+      @if (houseTouched() && !house().trim()) {
+        <p class="qa-error" id="qaHouseError">Your flat or house number, so the rider finds your door.</p>
+      }
+    </div>
+
+    <div class="qa-row">
+      <div class="qa-field qa-field--grow">
+        <label for="qaStreet">Street &amp; area</label>
+        <input
+          id="qaStreet"
+          name="street"
+          type="text"
+          autocomplete="address-line2"
+          placeholder="e.g. Shivaji Chowk, Sangvi"
+          [ngModel]="street()"
+          (ngModelChange)="street.set($event)"
+        />
+      </div>
+      <div class="qa-field qa-field--pin">
+        <label for="qaPincode">Pincode</label>
+        <input
+          id="qaPincode"
+          name="pincode"
+          type="text"
+          inputmode="numeric"
+          autocomplete="postal-code"
+          maxlength="6"
+          placeholder="411027"
+          [ngModel]="pincode()"
+          (ngModelChange)="pincode.set($event)"
+          [attr.aria-invalid]="pincodeMessage() ? 'true' : null"
+          [attr.aria-describedby]="pincodeMessage() ? 'qaPincodeError' : null"
+        />
+      </div>
+    </div>
+    @if (pincodeMessage(); as msg) {
+      <p class="qa-error" id="qaPincodeError" role="alert">{{ msg }}</p>
+    }
+
+    <div class="qa-field">
+      <label for="qaLandmark">Landmark <span class="qa-optional">(optional)</span></label>
+      <input
+        id="qaLandmark"
+        name="landmark"
+        type="text"
+        placeholder="e.g. Opposite the temple"
+        [ngModel]="landmark()"
+        (ngModelChange)="landmark.set($event)"
+      />
+    </div>
+
+    @if (askPhone()) {
+      <div class="qa-field">
+        <label for="qaPhone">Phone for the delivery rider</label>
+        <input
+          id="qaPhone"
+          name="phone"
+          type="tel"
+          appDigitsOnly
+          inputmode="numeric"
+          autocomplete="tel-national"
+          maxlength="10"
+          placeholder="10-digit mobile number"
+          [ngModel]="phone()"
+          (ngModelChange)="phone.set($event)"
+        />
+      </div>
+    }
+
+    <div class="qa-actions">
+      @if (cancellable()) {
+        <button type="button" class="qa-cancel" (click)="cancelled.emit()">Cancel</button>
+      }
+      <button type="submit" class="qa-submit" [disabled]="!canSubmit()">
+        <mat-icon>check_circle</mat-icon>
+        {{ submitLabel() }}
+      </button>
+    </div>
+  </form>
+}

@@ -23,23 +23,14 @@ import { DeliveryAddressService } from '../../services/delivery-address.service'
 import {
   PhoneSignInResponse,
   PlaceOrderRequest,
-  SaveAddressRequest,
   SavedAddress,
   UserProfileResponse,
   effectivePrice,
 } from '../../models/interfaces';
-import { MapPicker } from '../../components/map-picker/map-picker';
 import { CouponPicker } from '../../components/coupon-picker/coupon-picker';
 import { PhoneSignIn } from '../../components/phone-signin/phone-signin';
 import { ContactVerifySheet } from '../../components/contact-verify-sheet/contact-verify-sheet';
-import {
-  DEFAULT_CITY,
-  DEFAULT_STATE,
-  SERVICEABLE_STATES,
-  citiesForState,
-  isValidPunePincode,
-  pincodeError,
-} from '../../constants/serviceable-locations';
+import { QuickAddress, QuickAddressValue } from '../../components/quick-address/quick-address';
 import {
   calculateCouponDiscount,
   freeDeliveryNudgeFor,
@@ -47,21 +38,40 @@ import {
   roundMoney,
   COUPONS,
   Coupon,
+  FREE_DELIVERY_CART_THRESHOLD,
+  MAX_CASH_ON_DELIVERY_TOTAL,
 } from '../../constants/pricing';
 import { thumbnailPackShot } from '../../constants/pack-shots';
 import { DigitsOnlyDirective } from '../../directives/digits-only.directive';
 
+export type CheckoutPaymentMethod = 'Online' | 'COD';
+
+const PHONE_PATTERN = /^\d{10}$/;
+
+/**
+ * Checkout, ordered for the customer who arrived from an ad and wants to be done in a minute.
+ *
+ * 1. **Where to deliver** - first, for everyone, guests included. It is the one thing that decides
+ *    the price, so the delivery fee and the total are on screen before anything is asked of them.
+ *    A pin and a flat number; the map fills in the rest.
+ * 2. **Verify your mobile** - guests only. The number is the account; a returning number is signed
+ *    straight in, a new one is asked for a name and an email.
+ * 3. **Pay** - online, or on delivery for a smaller order.
+ *
+ * Restructured on 2026-12-14. It used to open on the text code, then a password, then seven address
+ * fields and a map, and only then say what delivery cost - and nobody had ever finished it.
+ */
 @Component({
   selector: 'app-checkout',
   imports: [
     DigitsOnlyDirective,
     FormsModule,
     MatIconModule,
-    MapPicker,
     CouponPicker,
     DecimalPipe,
     PhoneSignIn,
     ContactVerifySheet,
+    QuickAddress,
   ],
   templateUrl: './checkout.html',
   styleUrl: './checkout.scss',
@@ -69,43 +79,28 @@ import { DigitsOnlyDirective } from '../../directives/digits-only.directive';
   host: { '(window:pageshow)': 'onPageShow()' },
 })
 export class Checkout implements OnInit {
-  fullName = '';
-  phone = '';
-  notes = '';
+  // --- Contact: the account's own, shown as one line, editable for an order going to someone else.
+  readonly fullName = signal('');
+  readonly phone = signal('');
+  readonly editingContact = signal(false);
 
-  // Structured address fields (used when no saved address is selected)
-  houseNo = '';
-  street = '';
-  area = '';
-  landmark = '';
-  // We only deliver around Pune, so these start pre-filled rather than blank.
-  city = DEFAULT_CITY;
-  state = DEFAULT_STATE;
-  pincode = '';
-  manualLat: number | null = null;
-  manualLng: number | null = null;
-  showManualMapPicker = signal(false);
+  readonly notes = signal('');
+  readonly notesOpen = signal(false);
 
-  // Save new address
-  saveNewAddress = false;
-  saveNewAddressLabel = '';
+  // --- Where it goes.
+  /** The address this order will be delivered to. */
+  readonly address = signal<SavedAddress | null>(null);
+  /** The quick address form is open - nothing chosen yet, or the customer asked to change it. */
+  readonly addingAddress = signal(false);
+  readonly savedAddresses = signal<SavedAddress[]>([]);
 
-  readonly serviceableStates = SERVICEABLE_STATES;
+  /** Saved addresses other than the chosen one - offered as one-tap alternatives. */
+  readonly otherSavedAddresses = computed(() =>
+    this.savedAddresses().filter((a) => !this.sameAddress(a, this.address())),
+  );
 
-  get citiesForSelectedState(): readonly string[] {
-    return citiesForState(this.state);
-  }
-
-  /** Keeps city consistent when the state changes; there is only one today. */
-  onStateChange(): void {
-    const cities = this.citiesForSelectedState;
-    if (!cities.includes(this.city)) {
-      this.city = cities[0] ?? '';
-    }
-  }
-
-  loading = signal(false);
-  errorMsg = signal('');
+  readonly loading = signal(false);
+  readonly errorMsg = signal('');
 
   /** Whether the account's email has been confirmed - null until the profile has said. Drives
    * the "Verify email" offer on the account strip; verifying is optional and never blocks paying. */
@@ -114,30 +109,27 @@ export class Checkout implements OnInit {
   /** Set for the moment right after a guest verifies their number here, to say what happened. */
   readonly signedInNote = signal<'created' | 'returning' | null>(null);
 
+  // --- How they pay.
+  readonly paymentMethod = signal<CheckoutPaymentMethod>('Online');
+  readonly maxCashOnDeliveryTotal = MAX_CASH_ON_DELIVERY_TOTAL;
+
   /** Applied by default; unticking saves the credit for a later order. */
-  useWallet = signal(true);
+  readonly useWallet = signal(true);
 
-  /** How much of this order the balance actually covers — the rest goes to the gateway. */
-  readonly walletApplied = computed(() =>
-    this.useWallet() ? roundMoney(Math.min(this.wallet.balance(), this.grandTotal())) : 0,
-  );
-
-  readonly amountDueOnline = computed(() => roundMoney(this.grandTotal() - this.walletApplied()));
-  savedAddresses = signal<SavedAddress[]>([]);
-  selectedSavedAddress = signal<SavedAddress | null>(null);
-
-  deliveryCharge = signal(0);
-  deliveryDistanceKm = signal<number | null>(null);
-  deliveryLoading = signal(false);
-  /** Set when the pinned address falls outside the serviceable radius. */
-  outOfServiceArea = signal(false);
-  maxRadiusKm = signal(0);
+  readonly deliveryCharge = signal(0);
+  readonly deliveryDistanceKm = signal<number | null>(null);
+  readonly deliveryLoading = signal(false);
+  /** The basket value at which this address's delivery is waived - it comes with the quote. */
+  readonly freeDeliveryAbove = signal(FREE_DELIVERY_CART_THRESHOLD);
+  /** Set when the chosen address falls outside the serviceable radius. */
+  readonly outOfServiceArea = signal(false);
+  readonly maxRadiusKm = signal(0);
 
   /** Exposed to the template so each line shows what it will actually be billed at. */
-  effectivePrice = effectivePrice;
+  readonly effectivePrice = effectivePrice;
 
   /** Summary rows are thumbnails; they load the card-sized pack shot. */
-  thumbnail = thumbnailPackShot;
+  readonly thumbnail = thumbnailPackShot;
 
   readonly totalAmount = computed(() =>
     roundMoney(
@@ -145,37 +137,69 @@ export class Checkout implements OnInit {
     ),
   );
 
-  readonly coupons = COUPONS;
+  /** Whether first-order offers still apply. A guest is assumed new until their number says
+   * otherwise; the server re-checks when the order is placed either way. */
+  readonly firstOrder = signal(true);
+
+  readonly coupons = computed<readonly Coupon[]>(() =>
+    COUPONS.filter((c) => !c.firstOrderOnly || this.firstOrder()),
+  );
   /** The coupon code the customer picked from the popup below — never auto-applied. */
-  appliedCouponCode = signal<string | null>(null);
-  couponPickerOpen = signal(false);
+  readonly appliedCouponCode = signal<string | null>(null);
+  readonly couponPickerOpen = signal(false);
 
   readonly appliedCoupon = computed<Coupon | null>(
-    () => this.coupons.find((c) => c.code === this.appliedCouponCode()) ?? null,
+    () => this.coupons().find((c) => c.code === this.appliedCouponCode()) ?? null,
   );
 
   readonly discount = computed(() =>
     calculateCouponDiscount(this.appliedCoupon(), this.totalAmount()),
   );
 
-  /** The distance-based quote from the server, overridden to free once the cart
-   * clears the free-delivery threshold — automatic, unlike the coupon discount above. */
+  /** The distance-based quote from the server, waived once the basket clears this address's own
+   * free-delivery line — automatic, unlike the coupon discount above. */
   readonly effectiveDeliveryCharge = computed(() =>
-    qualifiesForFreeDelivery(this.totalAmount()) ? 0 : this.deliveryCharge(),
+    qualifiesForFreeDelivery(this.totalAmount(), this.freeDeliveryAbove()) ? 0 : this.deliveryCharge(),
   );
 
   readonly grandTotal = computed(() =>
     roundMoney(this.totalAmount() - this.discount().amount + this.effectiveDeliveryCharge()),
   );
 
-  /** Nudges the customer toward free delivery — the one reward that's automatic rather
-   * than picked. Each coupon tile shows its own unlock progress. Measured against the *quoted*
-   * charge, not the effective one: a customer whose address is already inside the free-delivery
-   * radius has nothing to unlock, and offering it to them anyway invites them to spend more for
-   * something they already have. See freeDeliveryNudgeFor. */
-  readonly freeDeliveryNudge = computed(() =>
-    freeDeliveryNudgeFor(this.totalAmount(), this.deliveryCharge()),
+  readonly cashOnDeliveryAvailable = computed(() => this.grandTotal() <= MAX_CASH_ON_DELIVERY_TOTAL);
+  readonly payingOnDelivery = computed(() => this.paymentMethod() === 'COD');
+
+  /** How much of this order the balance actually covers — the rest goes to the gateway. Wallet
+   * credit is for online payment only: the rider collects one clear amount at the door. */
+  readonly walletApplied = computed(() =>
+    this.useWallet() && !this.payingOnDelivery()
+      ? roundMoney(Math.min(this.wallet.balance(), this.grandTotal()))
+      : 0,
   );
+
+  readonly amountDueOnline = computed(() => roundMoney(this.grandTotal() - this.walletApplied()));
+
+  /** "Add ₹X more for free delivery" — measured against the *quoted* charge, so a customer whose
+   * delivery is already free is never asked to spend more for it. See freeDeliveryNudgeFor. */
+  readonly freeDeliveryNudge = computed(() =>
+    freeDeliveryNudgeFor(this.totalAmount(), this.deliveryCharge(), this.freeDeliveryAbove()),
+  );
+
+  readonly contactComplete = computed(
+    () => this.fullName().trim().length >= 2 && PHONE_PATTERN.test(this.phone().trim()),
+  );
+
+  readonly canPlaceOrder = computed(() => {
+    const address = this.address();
+    return (
+      !this.loading() &&
+      !!address &&
+      !this.addingAddress() &&
+      !this.isUnsetPin(address) &&
+      !this.outOfServiceArea() &&
+      this.contactComplete()
+    );
+  });
 
   constructor(
     private cartService: CartService,
@@ -190,12 +214,21 @@ export class Checkout implements OnInit {
     public wallet: WalletService,
     private router: Router,
   ) {
-    // If items are removed after a coupon was applied and the cart falls back below
-    // that coupon's minimum, drop it rather than leaving a stale "Remove" state showing.
+    // A coupon that stops applying - the basket fell below its minimum, or the account turned out
+    // not to be new - is dropped rather than left showing a saving the order will not get.
     effect(() => {
+      const code = this.appliedCouponCode();
       const coupon = this.appliedCoupon();
-      if (coupon && this.totalAmount() < coupon.minCartValue) {
+      if (code && (!coupon || this.totalAmount() < coupon.minCartValue)) {
         this.appliedCouponCode.set(null);
+      }
+    });
+
+    // Pay on delivery stops being offered past the cap; a basket that grows past it goes back to
+    // online rather than leaving a choice selected that the server will refuse.
+    effect(() => {
+      if (this.paymentMethod() === 'COD' && !this.cashOnDeliveryAvailable()) {
+        this.paymentMethod.set('Online');
       }
     });
 
@@ -226,7 +259,12 @@ export class Checkout implements OnInit {
       return;
     }
 
-    // A guest starts at step one - verifying their number - and has no account to load yet.
+    // Whatever they were already shopping against - the charge quoted on the product page is the
+    // one they pay. With nothing picked yet, the address form is the first thing on the page.
+    const browsing = this.deliveryAddress.selected();
+    if (browsing) this.setAddress(browsing);
+    else this.addingAddress.set(true);
+
     if (this.auth.isLoggedIn()) this.loadAccount();
 
     // Redirect if nothing to checkout - once the selection is known; see the arrival check in
@@ -235,69 +273,64 @@ export class Checkout implements OnInit {
   }
 
   /**
-   * Everything checkout needs from the account: the wallet balance, the saved addresses and
-   * whether the email is confirmed. Run on arrival for a signed-in customer, and again the moment
-   * a guest verifies their number here - which may have opened an account that already has
-   * addresses and credit on it.
+   * Everything checkout needs from the account: the wallet balance, the saved addresses, whether
+   * the email is confirmed and whether first-order offers still apply. Run on arrival for a
+   * signed-in customer, and again the moment a guest verifies their number here - which may have
+   * opened an account that already has addresses, orders and credit on it.
    */
-  private loadAccount(): void {
+  private loadAccount(afterSignIn = false): void {
     // Balance drives the payment summary below, so it's needed before they can pay.
     this.wallet.load().subscribe({ error: () => {} });
 
     const user = this.auth.user();
+    this.fullName.set(user?.fullName ?? '');
+    this.phone.set(this.address()?.phone || user?.phone || '');
 
-    // Pre-fill from logged-in user - set before the saved-addresses lookup below
-    // so a match's own phone (once that response lands) overrides this default,
-    // rather than risk this unconditional assignment running after it.
-    this.fullName = user?.fullName ?? '';
-    this.phone = user?.phone ?? '';
+    this.orderService.getOfferEligibility().subscribe({
+      next: (res) => this.firstOrder.set(res.firstOrder),
+      error: () => {},
+    });
 
-    // Load saved addresses, preferring whatever they were already shopping
-    // against so the charge quoted on the product page is the one they pay.
     this.userService.getProfile().subscribe({
-      next: (profile) => this.applyProfile(profile),
+      next: (profile) => this.applyProfile(profile, afterSignIn),
       error: () => {},
     });
   }
 
-  private applyProfile(profile: UserProfileResponse): void {
-    const user = this.auth.user();
+  private applyProfile(profile: UserProfileResponse, afterSignIn: boolean): void {
     this.emailVerified.set(profile.isEmailVerified);
-    this.savedAddresses.set(profile.savedAddresses ?? []);
+    const saved = profile.savedAddresses ?? [];
+    this.savedAddresses.set(saved);
 
-    // Nothing saved yet - typically an account made a moment ago at step one. The address they
-    // are about to type is kept for next time unless they untick it, which is what "your details
-    // are saved" has to mean for an address.
-    if (!profile.savedAddresses?.length) {
-      this.saveNewAddress = true;
-      this.saveNewAddressLabel ||= 'Home';
+    const current = this.address();
+    if (current) {
+      // Prefer the account's own copy, which carries the label it is saved under.
+      const match = saved.find((a) => this.sameAddress(a, current));
+      if (match) {
+        this.setAddress(match);
+      } else if (afterSignIn && !this.sameAddress(this.deliveryAddress.selected(), current)) {
+        // Typed here as a guest, by someone whose account already had an address on this device -
+        // so signing in did not carry it over. It is still the one they want this order sent to,
+        // and the one they will want next time.
+        this.saveToAccount(current);
+      }
+      return;
     }
 
-    const browsing = this.deliveryAddress.selected();
-    const match = browsing
-      ? (profile.savedAddresses?.find((a) => a.label === browsing.label) ?? browsing)
-      : profile.savedAddresses?.find((a) => a.isDefault);
-
-    if (match) {
-      this.selectedSavedAddress.set(match);
-      // Falls back to the account phone for addresses saved before this field
-      // existed, rather than leaving the field blank.
-      this.phone = match.phone || user?.phone || '';
-      this.updateDeliveryEstimate();
-    }
+    const match = saved.find((a) => a.isDefault) ?? saved[0];
+    if (match) this.setAddress(match);
+    else this.addingAddress.set(true);
   }
 
-  /** Step one done: the number is verified and the customer is signed in - into the account it
-   * already had, or one made just now from what they typed. Step two opens on the same page. */
+  /** The guest step is done: the number is verified and the customer is signed in - into the
+   * account it already had, or one made just now. Payment opens on the same page. */
   onSignedIn(res: PhoneSignInResponse): void {
     this.signedInNote.set(res.isNewAccount ? 'created' : 'returning');
     this.emailVerified.set(res.emailVerified);
-    this.loadAccount();
-    // Step two replaces the form they were just looking at, so the page is taken to its top
-    // rather than left wherever step one's button happened to be.
+    this.loadAccount(true);
     setTimeout(() =>
       document
-        .querySelector('.checkout-page .form-section')
+        .querySelector('.checkout-page .pay-step')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
     );
   }
@@ -306,52 +339,146 @@ export class Checkout implements OnInit {
     this.emailVerified.set(profile.isEmailVerified);
   }
 
-  get isAddressValid(): boolean {
-    if (this.selectedSavedAddress()) return true;
-    return !!(
-      this.houseNo.trim() &&
-      this.street.trim() &&
-      this.area.trim() &&
-      this.city.trim() &&
-      this.state &&
-      isValidPunePincode(this.pincode.trim()) &&
-      this.manualLat !== null &&
-      this.manualLng !== null
+  // --- Address --------------------------------------------------------------------------------
+
+  /** The quick form's answer. Kept on this device for a guest (it moves into the account when they
+   * sign in) and saved to the account straight away for everyone else - there is no "save this
+   * address?" question, because the answer is always yes. */
+  onAddressEntered(value: QuickAddressValue): void {
+    const address: SavedAddress = {
+      label: 'Home',
+      phone: this.phone().trim() || this.auth.user()?.phone || '',
+      fullAddress: value.fullAddress,
+      latitude: value.latitude,
+      longitude: value.longitude,
+      isDefault: this.savedAddresses().length === 0,
+    };
+
+    this.setAddress(address);
+    if (this.auth.isLoggedIn()) this.saveToAccount(address);
+    else this.deliveryAddress.select(address);
+  }
+
+  chooseSaved(address: SavedAddress): void {
+    if (this.isUnsetPin(address)) return;
+    this.setAddress(address);
+    this.deliveryAddress.select(address);
+  }
+
+  changeAddress(): void {
+    this.errorMsg.set('');
+    this.addingAddress.set(true);
+  }
+
+  /** Back out of the form - only offered when there is an address to go back to. */
+  cancelAddressChange(): void {
+    if (this.address()) this.addingAddress.set(false);
+  }
+
+  private setAddress(address: SavedAddress): void {
+    this.address.set(address);
+    this.addingAddress.set(false);
+    // The address's own contact first (an office someone else answers at), then the account's.
+    const phone = address.phone || this.auth.user()?.phone;
+    if (phone) this.phone.set(phone);
+    this.updateDeliveryEstimate();
+  }
+
+  private saveToAccount(address: SavedAddress): void {
+    const phone = address.phone || this.auth.user()?.phone || '';
+    this.userService
+      .saveAddress({
+        label: address.label,
+        phone,
+        fullAddress: address.fullAddress,
+        latitude: address.latitude,
+        longitude: address.longitude,
+        isDefault: this.savedAddresses().length === 0,
+      })
+      .subscribe({
+        next: (res) => {
+          // Stored under the label the server chose - "Home 2" beside an existing "Home".
+          const stored: SavedAddress = {
+            ...address,
+            phone,
+            label: res?.label || address.label,
+            isDefault: this.savedAddresses().length === 0,
+          };
+          this.savedAddresses.update((list) => [...list, stored]);
+          if (this.sameAddress(this.address(), stored)) this.address.set(stored);
+          this.deliveryAddress.select(stored);
+        },
+        // Not saved is not fatal: the order carries its own copy of the address.
+        error: () => this.deliveryAddress.select(address),
+      });
+  }
+
+  sameAddress(a: SavedAddress | null | undefined, b: SavedAddress | null | undefined): boolean {
+    return (
+      !!a &&
+      !!b &&
+      a.fullAddress === b.fullAddress &&
+      a.latitude === b.latitude &&
+      a.longitude === b.longitude
     );
   }
 
-  /**
-   * Why the typed pincode is being refused, or null when there is nothing to say. Attached to the
-   * field, because `isAddressValid` above disables the Place Order button on any of eight
-   * conditions and so cannot tell the customer which one they tripped.
-   */
-  get pincodeMessage(): string | null {
-    return this.selectedSavedAddress() ? null : pincodeError(this.pincode);
+  isUnsetPin(addr: SavedAddress): boolean {
+    return addr.latitude === 0 && addr.longitude === 0;
   }
 
-  private get composedAddress(): string {
-    return [
-      this.houseNo.trim(),
-      this.street.trim(),
-      this.area.trim(),
-      this.landmark.trim() ? `Near ${this.landmark.trim()}` : '',
-      this.city.trim(),
-      `${this.state} - ${this.pincode.trim()}`,
-    ]
-      .filter(Boolean)
-      .join(', ');
+  private updateDeliveryEstimate(): void {
+    const address = this.address();
+    if (!address || this.isUnsetPin(address)) {
+      this.deliveryCharge.set(0);
+      this.deliveryDistanceKm.set(null);
+      this.outOfServiceArea.set(false);
+      return;
+    }
+
+    this.deliveryLoading.set(true);
+    // Priced the same way the order will be - by pincode, server-side, where the shop uses them.
+    this.deliveryChargesService
+      .previewCharge(
+        address.latitude,
+        address.longitude,
+        DeliveryChargesService.pincodeFrom(address.fullAddress),
+      )
+      .subscribe({
+        next: (result) => {
+          this.deliveryCharge.set(result.charge);
+          this.deliveryDistanceKm.set(result.distanceKm);
+          this.freeDeliveryAbove.set(result.freeDeliveryAbove ?? FREE_DELIVERY_CART_THRESHOLD);
+          this.outOfServiceArea.set(!result.isServiceable);
+          this.maxRadiusKm.set(result.maxRadiusKm);
+          this.deliveryLoading.set(false);
+        },
+        error: () => {
+          this.deliveryCharge.set(0);
+          this.deliveryDistanceKm.set(null);
+          this.outOfServiceArea.set(false);
+          this.deliveryLoading.set(false);
+        },
+      });
   }
 
+  // --- Paying ---------------------------------------------------------------------------------
+
+  choosePaymentMethod(method: CheckoutPaymentMethod): void {
+    if (method === 'COD' && !this.cashOnDeliveryAvailable()) return;
+    this.errorMsg.set('');
+    this.paymentMethod.set(method);
+  }
 
   /**
    * The customer is back on checkout with an order already placed and unpaid — they pressed Back
    * from the payment page rather than paying, or the handoff failed outright.
    *
    * They are sent to their order rather than left here, for two reasons. This page cannot take
-   * the payment: pressing "Proceed to Pay" again would place a *second* order for the same
-   * basket. And the honest answer to "what happened to my payment" is the gateway's, which is
-   * exactly what My Orders asks for when handed the order id — it reconciles against Cashfree and
-   * says plainly whether anything was charged, instead of this page guessing.
+   * the payment: pressing "Pay" again would place a *second* order for the same basket. And the
+   * honest answer to "what happened to my payment" is the gateway's, which is exactly what My
+   * Orders asks for when handed the order id — it reconciles against Cashfree and says plainly
+   * whether anything was charged, instead of this page guessing.
    */
   private goToUnfinishedOrder(orderId: string): void {
     this.cashfreeCheckout.clearAwaitingPayment();
@@ -372,6 +499,8 @@ export class Checkout implements OnInit {
 
   placeOrder(): void {
     this.errorMsg.set('');
+    const address = this.address();
+    if (!address) return;
 
     if (this.outOfServiceArea()) {
       this.errorMsg.set(
@@ -380,24 +509,26 @@ export class Checkout implements OnInit {
       return;
     }
 
-    if (this.selectedSavedAddress() && this.isUnsetPin(this.selectedSavedAddress()!)) {
+    if (this.isUnsetPin(address)) {
       this.errorMsg.set(
-        'That saved address has an unset location pin. Edit it in your profile and drop a pin on the map before using it.',
+        'That saved address has an unset location pin. Choose another, or add it again with a pin.',
       );
       return;
     }
 
-    const selectedAddress = this.selectedSavedAddress();
-    const deliveryAddress = selectedAddress?.fullAddress ?? this.composedAddress;
-    const latitude = selectedAddress?.latitude ?? this.manualLat!;
-    const longitude = selectedAddress?.longitude ?? this.manualLng!;
+    if (!this.contactComplete()) {
+      this.editingContact.set(true);
+      return;
+    }
+
+    const cashOnDelivery = this.payingOnDelivery();
     const request: PlaceOrderRequest = {
-      fullName: this.fullName,
-      phone: this.phone,
-      address: deliveryAddress,
-      latitude,
-      longitude,
-      notes: this.notes,
+      fullName: this.fullName().trim(),
+      phone: this.phone().trim(),
+      address: address.fullAddress,
+      latitude: address.latitude,
+      longitude: address.longitude,
+      notes: this.notes().trim(),
       items: this.checkoutService.items().map((i) => ({
         productId: i.product.id,
         productName: i.product.name,
@@ -408,7 +539,8 @@ export class Checkout implements OnInit {
         quantity: i.quantity,
       })),
       couponCode: this.appliedCouponCode(),
-      useWallet: this.useWallet(),
+      useWallet: this.useWallet() && !cashOnDelivery,
+      paymentMethod: cashOnDelivery ? 'COD' : 'Online',
     };
 
     this.loading.set(true);
@@ -417,26 +549,15 @@ export class Checkout implements OnInit {
         // Stock was just decremented server-side; refresh the shared product
         // cache so the products page reflects it without a manual reload.
         this.productService.loadProducts();
-        // Save new address if user opted in
-        if (
-          this.saveNewAddress &&
-          this.saveNewAddressLabel.trim() &&
-          !this.selectedSavedAddress()
-        ) {
-          const req: SaveAddressRequest = {
-            label: this.saveNewAddressLabel.trim(),
-            phone: this.phone,
-            fullAddress: deliveryAddress,
-            latitude,
-            longitude,
-            // The first address an account saves is the one checkout offers next time.
-            isDefault: this.savedAddresses().length === 0,
-          };
-          this.userService.saveAddress(req).subscribe({ error: () => {} });
+
+        // Pay on delivery: the order is placed and confirmed, and nothing is paid until the door.
+        if (cashOnDelivery) {
+          this.clearOrderedItems();
+          this.loading.set(false);
+          this.router.navigate(['/my-orders'], { queryParams: { order: res.id, placed: 'cod' } });
+          return;
         }
-        // Every order is paid online, so this always hands off to the hosted payment page. On
-        // success that navigates the browser away entirely, which is why `loading` deliberately
-        // stays true - it only resolves here if the SDK itself failed to open.
+
         // Wallet covered the whole total, so there was no gateway payment to make and the order
         // is already settled - straight to My Orders rather than a payment page.
         if (res.paymentStatus === 'Paid' && !res.paymentSessionId) {
@@ -458,11 +579,9 @@ export class Checkout implements OnInit {
           // treating it as a fresh visit.
           this.cashfreeCheckout.markAwaitingPayment(res.id);
 
-          // Runs only if the handoff actually failed and the customer is still here. It used to
-          // run on success too - the SDK resolves as soon as the redirect is under way, not when
-          // the browser has left - which put an error on screen every time it worked.
-          //
-          // Either way the order exists, so this must not offer to "try again" from here: doing
+          // Runs only if the handoff actually failed and the customer is still here. On success
+          // the browser leaves for the payment page, which is why `loading` deliberately stays
+          // true. Either way the order exists, so this must not offer to "try again" from here:
           // that would place a second order for the same basket. My Orders is where an unpaid
           // order can actually be paid, and it says what the gateway really thinks happened.
           this.cashfreeCheckout
@@ -484,12 +603,18 @@ export class Checkout implements OnInit {
           return;
         }
         if (err.status === 401) {
-          this.errorMsg.set('Session expired. Please login again.');
+          this.errorMsg.set('Session expired. Please sign in again.');
+        } else if (err.error?.cashOnDeliveryUnavailable) {
+          // Over the cap, an unverified number, or another pay-on-delivery order still open. Online
+          // payment is always open to them, so it is selected for them along with the reason.
+          this.paymentMethod.set('Online');
+          this.errorMsg.set(
+            err.error?.message ?? "Pay on delivery isn't available for this order. Please pay online.",
+          );
         } else if (err.status === 503) {
-          // No fallback to suggest - COD was retired, so online payment is the only way to pay.
           this.errorMsg.set(
             err.error?.message ??
-              "Online payment isn't available right now. Please try again in a few minutes.",
+              "Online payment isn't available right now. You can choose Pay on delivery, or try again in a few minutes.",
           );
         } else if (err.error?.outOfStock) {
           // Someone bought the last one while this order was being filled in.
@@ -500,92 +625,19 @@ export class Checkout implements OnInit {
           this.maxRadiusKm.set(err.error.maxRadiusKm ?? this.maxRadiusKm());
           this.errorMsg.set(err.error.message ?? 'This address is outside our delivery area.');
         } else {
-          // The server's own words first. It routinely knows something worth saying that none of
-          // the branches above match - "We couldn't start the payment", for one, which is a
-          // different situation from a failed order and reads as one to the customer. Throwing
-          // that away for a blanket "failed to place order" is how a specific, accurate
-          // explanation became a vague and slightly wrong one.
+          // The server's own words first: it routinely knows something worth saying that none of
+          // the branches above match.
           this.errorMsg.set(err.error?.message ?? 'Failed to place order. Please try again.');
         }
       },
     });
   }
 
-  /** Only for a sale that is already complete — a wallet-covered order never reaches the
-   * gateway, so there is no payment left to fail. */
+  /** Only for a sale that is already complete: paid in full from the wallet, or to be paid at the
+   * door. An online payment still in flight keeps the basket for a retry. */
   private clearOrderedItems(): void {
     this.checkoutService.items().forEach((item) => this.cartService.removeFromCart(item.product.id));
     this.checkoutService.clear();
-  }
-
-  isUnsetPin(addr: SavedAddress): boolean {
-    return addr.latitude === 0 && addr.longitude === 0;
-  }
-
-  selectAddress(addr: SavedAddress): void {
-    if (this.selectedSavedAddress()?.label === addr.label) {
-      this.selectedSavedAddress.set(null);
-      this.phone = this.auth.user()?.phone ?? '';
-    } else {
-      this.selectedSavedAddress.set(addr);
-      // Falls back to the account phone for addresses saved before this field existed.
-      this.phone = addr.phone || this.auth.user()?.phone || '';
-    }
-    this.updateDeliveryEstimate();
-  }
-
-  useNewAddress(): void {
-    this.selectedSavedAddress.set(null);
-    this.phone = this.auth.user()?.phone ?? '';
-    this.updateDeliveryEstimate();
-  }
-
-  onManualLocationConfirmed(location: { lat: number; lng: number }): void {
-    this.manualLat = location.lat;
-    this.manualLng = location.lng;
-    this.showManualMapPicker.set(false);
-    this.updateDeliveryEstimate();
-  }
-
-  private updateDeliveryEstimate(): void {
-    const selectedAddress = this.selectedSavedAddress();
-    const latitude = selectedAddress?.latitude ?? this.manualLat;
-    const longitude = selectedAddress?.longitude ?? this.manualLng;
-
-    if (
-      latitude === null ||
-      latitude === undefined ||
-      longitude === null ||
-      longitude === undefined
-    ) {
-      this.deliveryCharge.set(0);
-      this.deliveryDistanceKm.set(null);
-      this.outOfServiceArea.set(false);
-      return;
-    }
-
-    this.deliveryLoading.set(true);
-    // The address the order will actually carry, so the preview is priced the same way the
-    // order will be - by pincode, server-side.
-    const address = selectedAddress?.fullAddress ?? this.composedAddress;
-
-    this.deliveryChargesService
-      .previewCharge(latitude, longitude, DeliveryChargesService.pincodeFrom(address))
-      .subscribe({
-      next: (result) => {
-        this.deliveryCharge.set(result.charge);
-        this.deliveryDistanceKm.set(result.distanceKm);
-        this.outOfServiceArea.set(!result.isServiceable);
-        this.maxRadiusKm.set(result.maxRadiusKm);
-        this.deliveryLoading.set(false);
-      },
-      error: () => {
-        this.deliveryCharge.set(0);
-        this.deliveryDistanceKm.set(null);
-        this.outOfServiceArea.set(false);
-        this.deliveryLoading.set(false);
-      },
-    });
   }
 
   incrementCartQty(index: number): void {

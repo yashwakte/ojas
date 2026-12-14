@@ -166,78 +166,11 @@
   }
 }
 
-.ap-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ap-row {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-
-  label {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--ojas-text-light);
-  }
-
-  input,
-  select {
-    padding: 11px 13px;
-    border: 1px solid var(--ojas-border);
-    border-radius: 12px;
-    font-size: 0.9rem;
-    font-family: inherit;
-    color: var(--ojas-text);
-    background: #fff;
-
-    &:focus {
-      outline: none;
-      border-color: var(--ojas-orange);
-    }
-  }
-}
-
-.ap-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-
-  @media (max-width: 480px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ap-pin-label {
-  margin: 4px 0 0;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--ojas-text-light);
-}
-
-.ap-pinned {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #15803d;
-
-  mat-icon {
-    font-size: 1.05rem;
-    width: 1.05rem;
-    height: 1.05rem;
-  }
-}
-
 .ap-error {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0;
+  margin: 12px 0 0;
   padding: 9px 12px;
   border-radius: 10px;
   background: rgba(220, 38, 38, 0.08);
@@ -251,26 +184,6 @@
     font-size: 1.05rem;
     width: 1.05rem;
     height: 1.05rem;
-  }
-}
-
-.ap-save {
-  margin-top: 4px;
-  padding: 14px;
-  border: none;
-  border-radius: 999px;
-  background: linear-gradient(135deg, var(--ojas-orange), var(--ojas-orange-dark));
-  color: #fff;
-  font-size: 0.95rem;
-  font-weight: 700;
-  font-family: 'Poppins', sans-serif;
-  cursor: pointer;
-  box-shadow: var(--ojas-shadow-orange);
-
-  &:disabled {
-    background: rgba(45, 45, 45, 0.22);
-    box-shadow: none;
-    cursor: not-allowed;
   }
 }
 
@@ -310,14 +223,4 @@
   .ap-sheet {
     animation: none;
   }
-}
-
-// Field-level message, distinct from .ap-error: that one is a banner for a failed save, this sits
-// under the input it is talking about and so needs no icon, box or fill to be attributed.
-.ap-field-error {
-  margin: 6px 0 0;
-  color: #b91c1c;
-  font-size: 0.74rem;
-  font-weight: 600;
-  line-height: 1.35;
 }

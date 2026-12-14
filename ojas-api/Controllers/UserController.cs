@@ -120,9 +120,17 @@ public class UserController : ControllerBase
             Builders<User>.Update.Set(u => u.SavedAddresses, new List<SavedAddress>())
         );
 
+        // Addresses are picked by label, so two called "Home" make one of them unreachable - which
+        // is what a returning customer on a new phone produced: the address they chose while browsing
+        // is saved as "Home" beside the "Home" they already had. The newer one becomes "Home 2".
+        var existingLabels = ((await _db.Users.Find(u => u.Id == userId).FirstOrDefaultAsync())
+                ?.SavedAddresses ?? [])
+            .Select(a => a.Label)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         var newAddress = new SavedAddress
         {
-            Label = request.Label,
+            Label = UniqueLabel(string.IsNullOrWhiteSpace(request.Label) ? "Home" : request.Label.Trim(), existingLabels),
             Phone = request.Phone,
             FullAddress = request.FullAddress,
             Latitude = request.Latitude.Value,
@@ -141,7 +149,18 @@ public class UserController : ControllerBase
         var update = Builders<User>.Update.Push(u => u.SavedAddresses, newAddress);
         await _db.Users.UpdateOneAsync(u => u.Id == userId, update);
 
-        return Ok(new { message = "Address saved." });
+        return Ok(new { message = "Address saved.", label = newAddress.Label });
+    }
+
+    /// <summary>"Home", or "Home 2", "Home 3"... - the first that no saved address already uses.</summary>
+    internal static string UniqueLabel(string preferred, IReadOnlySet<string> taken)
+    {
+        if (!taken.Contains(preferred)) return preferred;
+        for (var n = 2; ; n++)
+        {
+            var candidate = $"{preferred} {n}";
+            if (!taken.Contains(candidate)) return candidate;
+        }
     }
 
     // DELETE /api/user/addresses/{index}

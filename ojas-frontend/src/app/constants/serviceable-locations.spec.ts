@@ -18,16 +18,23 @@ describe('pincodeError', () => {
     expect(pincodeError(' 411014 ')).toBeNull();
   });
 
-  it('names Pune and the range when the pincode is somewhere else', () => {
+  it('names Pune when the pincode is somewhere else', () => {
     const message = pincodeError('400001');
     expect(message).toContain('Pune');
-    expect(message).toContain('411001');
-    expect(message).toContain('411062');
   });
 
-  it('rejects the pincodes just outside the range', () => {
-    expect(pincodeError('411000')).not.toBeNull();
-    expect(pincodeError('411063')).not.toBeNull();
+  it('accepts the Pune district beyond the old 411001–411062 list, which turned real customers away', () => {
+    // Pimpri-Chinchwad, Hinjewadi, Wagholi and the rest sit inside the delivery radius.
+    expect(pincodeError('411033')).toBeNull();
+    expect(pincodeError('411057')).toBeNull();
+    expect(pincodeError('412207')).toBeNull();
+    expect(pincodeError('410501')).toBeNull();
+  });
+
+  it('rejects pincodes from outside the Pune district', () => {
+    expect(pincodeError('400001')).not.toBeNull(); // Mumbai
+    expect(pincodeError('414001')).not.toBeNull(); // Ahmednagar
+    expect(pincodeError('560001')).not.toBeNull(); // Bengaluru
   });
 
   it('complains about non-digits immediately rather than waiting for six characters', () => {

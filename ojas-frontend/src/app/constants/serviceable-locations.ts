@@ -22,17 +22,16 @@ export function citiesForState(state: string): readonly string[] {
 }
 
 /**
- * Pune's postal codes run 411001–411062. The geofence is still the real
- * enforcement (see the module comment above) — this just stops an
- * out-of-town pincode from being saved in the first place.
+ * Pune district's pincodes start 410–413: the city's own 4110xx, and the 410/412 codes of
+ * Pimpri-Chinchwad's edges, Hinjewadi Phase 3, Pirangut, Moshi and Chakan, which are well inside the
+ * 25 km we deliver. Until 2026-12-14 only 411001–411062 was accepted, which turned away customers
+ * the delivery radius would have served. The radius is the real enforcement — this only stops a
+ * pincode from another district being saved.
  */
-export const PUNE_PINCODE_MIN = 411001;
-export const PUNE_PINCODE_MAX = 411062;
+export const PUNE_PINCODE_PATTERN = /^41[0-3]\d{3}$/;
 
 export function isValidPunePincode(pincode: string): boolean {
-  if (!/^\d{6}$/.test(pincode)) return false;
-  const value = Number(pincode);
-  return value >= PUNE_PINCODE_MIN && value <= PUNE_PINCODE_MAX;
+  return PUNE_PINCODE_PATTERN.test(pincode);
 }
 
 /**
@@ -58,7 +57,7 @@ export function pincodeError(pincode: string): string | null {
   if (value.length > 6) return 'A pincode is exactly six digits.';
 
   if (!isValidPunePincode(value)) {
-    return `We deliver only in Pune at the moment, which is pincodes ${PUNE_PINCODE_MIN}–${PUNE_PINCODE_MAX}. We're expanding — please check back soon.`;
+    return "That isn't a Pune-area pincode. We deliver around Pune at the moment — please check back soon.";
   }
 
   return null;

@@ -15,7 +15,7 @@ import { Subject, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
 import { DeliveryChargesService } from '../../services/delivery-charges.service';
-import { GeoResult, GeocodingService } from '../../services/geocoding.service';
+import { AddressParts, GeoResult, GeocodingService } from '../../services/geocoding.service';
 
 // Default center: Pune, India (business location fallback when no pin/GPS available)
 const DEFAULT_LAT = 18.5204;
@@ -40,8 +40,16 @@ export class MapPicker implements AfterViewInit, OnDestroy {
    * admin can still place the warehouse itself anywhere.
    */
   @Input() enforceServiceArea = false;
-  /** `address` is the reverse-geocoded label for the pin, when one resolved. */
-  @Output() locationConfirmed = new EventEmitter<{ lat: number; lng: number; address?: string }>();
+  /** False where there is nothing to go back to, such as the first address an order needs. */
+  @Input() showCancel = true;
+  /** `address` is the reverse-geocoded label for the pin, when one resolved; `parts` is the same
+   * lookup split into street, area and pincode, for a form to fill in. */
+  @Output() locationConfirmed = new EventEmitter<{
+    lat: number;
+    lng: number;
+    address?: string;
+    parts?: AddressParts;
+  }>();
   @Output() cancelled = new EventEmitter<void>();
 
   @ViewChild('mapContainer', { static: true }) mapContainer!: ElementRef<HTMLDivElement>;
@@ -56,6 +64,7 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   readonly searchResults = signal<GeoResult[]>([]);
   readonly searching = signal(false);
   readonly resolvedAddress = signal('');
+  private resolvedParts: AddressParts | null = null;
   searchQuery = '';
 
   centerLat = 0;
@@ -88,10 +97,13 @@ export class MapPicker implements AfterViewInit, OnDestroy {
       .pipe(
         debounceTime(500),
         distinctUntilChanged((a, b) => a.lat === b.lat && a.lng === b.lng),
-        switchMap(({ lat, lng }) => this.geocoding.reverse(lat, lng)),
+        switchMap(({ lat, lng }) => this.geocoding.reverseParts(lat, lng)),
         takeUntilDestroyed(),
       )
-      .subscribe((address) => this.resolvedAddress.set(address ?? ''));
+      .subscribe((parts) => {
+        this.resolvedParts = parts;
+        this.resolvedAddress.set(parts?.label ?? '');
+      });
   }
 
   onSearchInput(): void {
@@ -263,6 +275,7 @@ export class MapPicker implements AfterViewInit, OnDestroy {
       lat: this.centerLat,
       lng: this.centerLng,
       address: this.resolvedAddress() || undefined,
+      ...(this.resolvedParts ? { parts: this.resolvedParts } : {}),
     });
   }
 

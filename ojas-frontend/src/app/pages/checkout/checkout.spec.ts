@@ -12,6 +12,7 @@ import { AuthService } from '../../services/auth.service';
 import { UserService } from '../../services/user.service';
 import { DeliveryChargesService } from '../../services/delivery-charges.service';
 import { WalletService } from '../../services/wallet.service';
+import { DeliveryAddressService } from '../../services/delivery-address.service';
 import { Msg91WidgetService } from '../../services/msg91-widget.service';
 import {
   AuthResponse,
@@ -106,6 +107,9 @@ describe('Checkout', () => {
   let deliveryChargesServiceSpy: jasmine.SpyObj<DeliveryChargesService>;
   let walletServiceSpy: jasmine.SpyObj<WalletService>;
   let walletBalance: ReturnType<typeof signal<number>>;
+  /** What the customer is shopping against - the product page's pick, or a guest's. */
+  let browsingAddress: ReturnType<typeof signal<SavedAddress | null>>;
+  let deliveryAddressStub: { selected: typeof browsingAddress; select: jasmine.Spy };
   let router: Router;
   /** Whether the checkout selection has arrived - false while a signed-in customer's is still
    * coming from the server. */
@@ -123,7 +127,13 @@ describe('Checkout', () => {
         ready,
       },
     );
-    orderServiceSpy = jasmine.createSpyObj('OrderService', ['placeOrder']);
+    orderServiceSpy = jasmine.createSpyObj('OrderService', ['placeOrder', 'getOfferEligibility']);
+    orderServiceSpy.getOfferEligibility.and.returnValue(of({ firstOrder: true }));
+    browsingAddress = signal<SavedAddress | null>(null);
+    deliveryAddressStub = {
+      selected: browsingAddress,
+      select: jasmine.createSpy('select').and.callFake((a: SavedAddress) => browsingAddress.set(a)),
+    };
     cashfreeCheckoutServiceSpy = jasmine.createSpyObj('CashfreeCheckoutService', [
       'whenHandOffFails',
       'markAwaitingPayment',
@@ -146,7 +156,10 @@ describe('Checkout', () => {
     };
     userServiceSpy = jasmine.createSpyObj('UserService', ['getProfile', 'saveAddress']);
     userServiceSpy.getProfile.and.returnValue(of(profile));
-    deliveryChargesServiceSpy = jasmine.createSpyObj('DeliveryChargesService', ['previewCharge']);
+    // The quick address form opens the map, which draws the service area from the saved rules.
+    deliveryChargesServiceSpy = jasmine.createSpyObj('DeliveryChargesService', ['previewCharge'], {
+      config: signal(null),
+    });
     deliveryChargesServiceSpy.previewCharge.and.returnValue(
       of({ distanceKm: 3, charge: 20, isFree: false, isServiceable: true, maxRadiusKm: 25 }),
     );
@@ -169,6 +182,7 @@ describe('Checkout', () => {
         { provide: AuthService, useValue: authServiceSpy },
         { provide: UserService, useValue: userServiceSpy },
         { provide: DeliveryChargesService, useValue: deliveryChargesServiceSpy },
+        { provide: DeliveryAddressService, useValue: deliveryAddressStub },
         // The guest step renders the phone sign-in, which would otherwise pull MSG91's real
         // script into the test browser.
         {
@@ -190,49 +204,101 @@ describe('Checkout', () => {
     return fixture;
   }
 
-  it('should create and pre-fill fullName/phone from the logged-in user', () => {
-    // No saved addresses here, so nothing overrides the account phone.
+  const typedAddress = {
+    fullAddress: 'B-402, Sai Heights, Shivaji Chowk, Sangvi, Pune, Maharashtra - 411027',
+    latitude: 18.57,
+    longitude: 73.81,
+  };
+
+  it('pre-fills the contact from the account and opens the address form when nothing is saved', () => {
     userServiceSpy.getProfile.and.returnValue(of({ ...profile, savedAddresses: [] }));
     const fixture = create();
-    expect(fixture.componentInstance.fullName).toBe('Jane Doe');
-    expect(fixture.componentInstance.phone).toBe('9999999999');
+    expect(fixture.componentInstance.fullName()).toBe('Jane Doe');
+    expect(fixture.componentInstance.phone()).toBe('9999999999');
+    expect(fixture.componentInstance.addingAddress()).toBeTrue();
   });
 
   it('loads saved addresses and pre-selects + estimates delivery for the default one', () => {
     const fixture = create();
     expect(fixture.componentInstance.savedAddresses()).toEqual([defaultAddress]);
-    expect(fixture.componentInstance.selectedSavedAddress()).toEqual(defaultAddress);
+    expect(fixture.componentInstance.address()).toEqual(defaultAddress);
+    expect(fixture.componentInstance.addingAddress()).toBeFalse();
     // The pincode goes along with the pin, because that is what the server actually prices from.
     expect(deliveryChargesServiceSpy.previewCharge).toHaveBeenCalledWith(18.5, 73.8, '411014');
     expect(fixture.componentInstance.deliveryCharge()).toBe(20);
     expect(fixture.componentInstance.deliveryDistanceKm()).toBe(3);
     // The pre-selected address's own phone wins over the account's.
-    expect(fixture.componentInstance.phone).toBe('9888877766');
+    expect(fixture.componentInstance.phone()).toBe('9888877766');
   });
 
-  it('selectAddress fills the phone field from the address, falling back to the account phone for one with none', () => {
+  it('starts on the address they were already shopping against', () => {
+    const office: SavedAddress = {
+      ...defaultAddress,
+      label: 'Office',
+      fullAddress: 'Office 3, Baner, Pune - 411045',
+      latitude: 18.56,
+      longitude: 73.78,
+      isDefault: false,
+    };
+    browsingAddress.set(office);
+    userServiceSpy.getProfile.and.returnValue(of({ ...profile, savedAddresses: [defaultAddress, office] }));
     const fixture = create();
-    const officeNoPhone = { ...defaultAddress, label: 'Office', phone: '' };
-
-    fixture.componentInstance.selectAddress(officeNoPhone);
-    expect(fixture.componentInstance.phone).toBe('9999999999'); // account phone fallback
-
-    fixture.componentInstance.selectAddress(defaultAddress);
-    expect(fixture.componentInstance.phone).toBe('9888877766'); // the address's own phone
+    expect(fixture.componentInstance.address()).toEqual(office);
+    // The default is offered as the one-tap alternative.
+    expect(fixture.componentInstance.otherSavedAddresses()).toEqual([defaultAddress]);
   });
 
-  it('deselecting a saved address and useNewAddress both revert the phone to the account phone', () => {
+  it('choosing another saved address takes its phone, falling back to the account phone', () => {
     const fixture = create();
-    expect(fixture.componentInstance.phone).toBe('9888877766');
+    const officeNoPhone: SavedAddress = {
+      ...defaultAddress,
+      label: 'Office',
+      phone: '',
+      fullAddress: 'Office 3, Baner, Pune - 411045',
+    };
 
-    fixture.componentInstance.selectAddress(defaultAddress); // toggles it off
-    expect(fixture.componentInstance.phone).toBe('9999999999');
+    fixture.componentInstance.chooseSaved(officeNoPhone);
+    expect(fixture.componentInstance.address()).toEqual(officeNoPhone);
+    expect(fixture.componentInstance.phone()).toBe('9999999999');
+    expect(deliveryAddressStub.select).toHaveBeenCalledWith(officeNoPhone);
+  });
 
-    fixture.componentInstance.selectAddress(defaultAddress); // back on
-    expect(fixture.componentInstance.phone).toBe('9888877766');
+  it('saves a new address to the account straight away, under the label the server gives it', () => {
+    userServiceSpy.saveAddress.and.returnValue(of({ message: 'ok', label: 'Home 2' }));
+    const fixture = create();
+    const component = fixture.componentInstance;
 
-    fixture.componentInstance.useNewAddress();
-    expect(fixture.componentInstance.phone).toBe('9999999999');
+    component.changeAddress();
+    expect(component.addingAddress()).toBeTrue();
+    component.onAddressEntered(typedAddress);
+
+    expect(userServiceSpy.saveAddress).toHaveBeenCalledWith(
+      jasmine.objectContaining({ label: 'Home', fullAddress: typedAddress.fullAddress, isDefault: false }),
+    );
+    expect(component.addingAddress()).toBeFalse();
+    expect(component.address()?.label).toBe('Home 2');
+    expect(component.savedAddresses().length).toBe(2);
+    expect(deliveryAddressStub.select).toHaveBeenCalledWith(jasmine.objectContaining({ label: 'Home 2' }));
+  });
+
+  it('backing out of a change keeps the address that was chosen', () => {
+    const fixture = create();
+    fixture.componentInstance.changeAddress();
+    fixture.componentInstance.cancelAddressChange();
+    expect(fixture.componentInstance.addingAddress()).toBeFalse();
+    expect(fixture.componentInstance.address()).toEqual(defaultAddress);
+  });
+
+  it('will not place an order while the address form is open, or without a contact number', () => {
+    const fixture = create();
+    expect(fixture.componentInstance.canPlaceOrder()).toBeTrue();
+
+    fixture.componentInstance.changeAddress();
+    expect(fixture.componentInstance.canPlaceOrder()).toBeFalse();
+    fixture.componentInstance.cancelAddressChange();
+
+    fixture.componentInstance.phone.set('12345');
+    expect(fixture.componentInstance.canPlaceOrder()).toBeFalse();
   });
 
   it('redirects to /products when there is nothing to check out', () => {
@@ -285,8 +351,22 @@ describe('Checkout', () => {
   });
 
   it('free delivery is still automatic and independent of any coupon', () => {
-    items.set([{ product, quantity: 6 }]); // 600, past the ₹500 free-delivery threshold
+    items.set([{ product, quantity: 6 }]); // 600, past the ₹500 fallback free-delivery threshold
     const fixture = create();
+    expect(fixture.componentInstance.effectiveDeliveryCharge()).toBe(0);
+  });
+
+  it('waives delivery at the line that comes with the quote for that address', () => {
+    deliveryChargesServiceSpy.previewCharge.and.returnValue(
+      of({ distanceKm: 3, charge: 20, isFree: false, isServiceable: true, maxRadiusKm: 25, freeDeliveryAbove: 199 }),
+    );
+    items.set([{ product, quantity: 1 }]); // 100, under the nearby band's ₹199
+    let fixture = create();
+    expect(fixture.componentInstance.effectiveDeliveryCharge()).toBe(20);
+    expect(fixture.componentInstance.freeDeliveryNudge()).toBe('Add ₹99.00 more to get FREE delivery');
+
+    items.set([{ product, quantity: 2 }]); // 200, past it
+    fixture = create();
     expect(fixture.componentInstance.effectiveDeliveryCharge()).toBe(0);
   });
 
@@ -324,8 +404,20 @@ describe('Checkout', () => {
     fixture.componentInstance.appliedCouponCode.set('SAVE5');
     expect(fixture.componentInstance.discount()).toEqual({ percentage: 5, amount: 105 });
 
-    fixture.componentInstance.appliedCouponCode.set('SAVE10');
-    expect(fixture.componentInstance.discount()).toEqual({ percentage: 10, amount: 210 });
+    // 10% of 2100 is 210, but the welcome offer stops at ₹50.
+    fixture.componentInstance.appliedCouponCode.set('WELCOME10');
+    expect(fixture.componentInstance.discount()).toEqual({ percentage: 10, amount: 50 });
+  });
+
+  it('hides the first-order offer from an account that has ordered before, and drops it if applied', () => {
+    orderServiceSpy.getOfferEligibility.and.returnValue(of({ firstOrder: false }));
+    items.set([{ product, quantity: 11 }]);
+    const fixture = create();
+
+    expect(fixture.componentInstance.coupons().map((c) => c.code)).toEqual(['SAVE5']);
+    fixture.componentInstance.appliedCouponCode.set('WELCOME10');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.appliedCouponCode()).toBeNull();
   });
 
   it('drops the applied coupon once the cart falls back below its minimum', () => {
@@ -335,60 +427,11 @@ describe('Checkout', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance.discount()).toEqual({ percentage: 5, amount: 55 });
 
-    items.set([{ product, quantity: 3 }]); // 300, back below ₹1000
+    items.set([{ product, quantity: 3 }]); // 300, back below SAVE5's ₹599
     fixture.detectChanges();
 
     expect(fixture.componentInstance.appliedCouponCode()).toBeNull();
     expect(fixture.componentInstance.discount()).toEqual({ percentage: 0, amount: 0 });
-  });
-
-  it('isAddressValid is true when a saved address is selected', () => {
-    const fixture = create();
-    expect(fixture.componentInstance.isAddressValid).toBeTrue();
-  });
-
-  it('isAddressValid requires all manual fields + coordinates when no saved address is selected', () => {
-    const fixture = create();
-    fixture.componentInstance.useNewAddress();
-    expect(fixture.componentInstance.isAddressValid).toBeFalse();
-
-    fixture.componentInstance.houseNo = '12';
-    fixture.componentInstance.street = 'Main St';
-    fixture.componentInstance.area = 'Area';
-    fixture.componentInstance.city = 'Pune';
-    fixture.componentInstance.state = 'Maharashtra';
-    fixture.componentInstance.pincode = '411001';
-    fixture.componentInstance.manualLat = 18.5;
-    fixture.componentInstance.manualLng = 73.8;
-    expect(fixture.componentInstance.isAddressValid).toBeTrue();
-  });
-
-  it('selectAddress toggles off the same address and re-estimates', () => {
-    const fixture = create();
-    fixture.componentInstance.selectAddress(defaultAddress);
-    expect(fixture.componentInstance.selectedSavedAddress()).toBeNull();
-  });
-
-  it('useNewAddress clears the selection and re-estimates', () => {
-    const fixture = create();
-    fixture.componentInstance.useNewAddress();
-    expect(fixture.componentInstance.selectedSavedAddress()).toBeNull();
-    expect(fixture.componentInstance.deliveryCharge()).toBe(0);
-    expect(fixture.componentInstance.deliveryDistanceKm()).toBeNull();
-  });
-
-  it('onManualLocationConfirmed sets coordinates, hides the picker, and re-estimates', () => {
-    const fixture = create();
-    fixture.componentInstance.useNewAddress();
-    deliveryChargesServiceSpy.previewCharge.calls.reset();
-
-    fixture.componentInstance.onManualLocationConfirmed({ lat: 19, lng: 74 });
-
-    expect(fixture.componentInstance.manualLat).toBe(19);
-    expect(fixture.componentInstance.manualLng).toBe(74);
-    expect(fixture.componentInstance.showManualMapPicker()).toBeFalse();
-    // A brand-new address, whose pincode comes from the form's own pincode field.
-    expect(deliveryChargesServiceSpy.previewCharge).toHaveBeenCalledWith(19, 74, null);
   });
 
   it('placeOrder submits using the selected saved address', () => {
@@ -425,7 +468,7 @@ describe('Checkout', () => {
     );
   });
 
-  it('placeOrder hands every order off to the hosted payment page, since COD was retired', () => {
+  it('placeOrder hands an online order off to the hosted payment page', () => {
     orderServiceSpy.placeOrder.and.returnValue(of(order));
     const fixture = create();
 
@@ -436,27 +479,61 @@ describe('Checkout', () => {
     expect(fixture.componentInstance.loading()).toBeTrue();
   });
 
-  it('placeOrder saves a new address when opted in and none is currently selected', () => {
-    orderServiceSpy.placeOrder.and.returnValue(of(order));
-    userServiceSpy.saveAddress.and.returnValue(of({}));
+  // ---------- pay on delivery ----------
+
+  it('places a pay-on-delivery order without the gateway, and shows it on My Orders', async () => {
+    orderServiceSpy.placeOrder.and.returnValue(
+      of({ ...order, paymentMethod: 'COD', paymentStatus: 'Pending', paymentSessionId: null }),
+    );
+    walletBalance.set(1000);
+    const navigateSpy = spyOn(router, 'navigate');
     const fixture = create();
-    fixture.componentInstance.useNewAddress();
-    fixture.componentInstance.houseNo = '12';
-    fixture.componentInstance.street = 'Main St';
-    fixture.componentInstance.area = 'Area';
-    fixture.componentInstance.city = 'Pune';
-    fixture.componentInstance.state = 'Maharashtra';
-    fixture.componentInstance.pincode = '411001';
-    fixture.componentInstance.manualLat = 18.5;
-    fixture.componentInstance.manualLng = 73.8;
-    fixture.componentInstance.saveNewAddress = true;
-    fixture.componentInstance.saveNewAddressLabel = 'Office';
+
+    fixture.componentInstance.choosePaymentMethod('COD');
+    // Wallet credit is for online payment only: the rider collects one clear amount.
+    expect(fixture.componentInstance.walletApplied()).toBe(0);
+    fixture.componentInstance.placeOrder();
+    await fixture.whenStable();
+
+    expect(orderServiceSpy.placeOrder).toHaveBeenCalledWith(
+      jasmine.objectContaining({ paymentMethod: 'COD', useWallet: false }),
+    );
+    expect(cashfreeCheckoutServiceSpy.whenHandOffFails).not.toHaveBeenCalled();
+    expect(cartServiceSpy.removeFromCart).toHaveBeenCalledWith('p1');
+    expect(checkoutServiceSpy.clear).toHaveBeenCalled();
+    expect(navigateSpy).toHaveBeenCalledWith(['/my-orders'], {
+      queryParams: { order: 'o1', placed: 'cod' },
+    });
+  });
+
+  it('offers pay on delivery only up to ₹1,000, and moves back to online past it', () => {
+    const fixture = create();
+    fixture.componentInstance.choosePaymentMethod('COD');
+    expect(fixture.componentInstance.paymentMethod()).toBe('COD');
+
+    items.set([{ product, quantity: 11 }]); // 1100
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.cashOnDeliveryAvailable()).toBeFalse();
+    expect(fixture.componentInstance.paymentMethod()).toBe('Online');
+    fixture.componentInstance.choosePaymentMethod('COD');
+    expect(fixture.componentInstance.paymentMethod()).toBe('Online');
+  });
+
+  it('switches to online with the reason when the server refuses pay on delivery', () => {
+    orderServiceSpy.placeOrder.and.returnValue(
+      throwError(() => ({
+        status: 400,
+        error: { cashOnDeliveryUnavailable: true, message: 'You already have a pay-on-delivery order on its way.' },
+      })),
+    );
+    const fixture = create();
+    fixture.componentInstance.choosePaymentMethod('COD');
 
     fixture.componentInstance.placeOrder();
 
-    expect(userServiceSpy.saveAddress).toHaveBeenCalledWith(
-      jasmine.objectContaining({ label: 'Office', phone: '9999999999', isDefault: false }),
-    );
+    expect(fixture.componentInstance.paymentMethod()).toBe('Online');
+    expect(fixture.componentInstance.errorMsg()).toBe('You already have a pay-on-delivery order on its way.');
   });
 
   it('placeOrder sets a session-expired message on 401', () => {
@@ -465,7 +542,7 @@ describe('Checkout', () => {
 
     fixture.componentInstance.placeOrder();
 
-    expect(fixture.componentInstance.errorMsg()).toBe('Session expired. Please login again.');
+    expect(fixture.componentInstance.errorMsg()).toBe('Session expired. Please sign in again.');
     expect(fixture.componentInstance.loading()).toBeFalse();
   });
 
@@ -746,21 +823,37 @@ describe('Checkout', () => {
       spyOn(Element.prototype, 'scrollIntoView');
     });
 
-    it('starts at step one - verifying the number - and loads no account data', () => {
+    it('starts with the address - and the fee - before asking anything else', () => {
       const fixture = create();
       const el: HTMLElement = fixture.nativeElement;
 
-      expect(el.querySelector('app-phone-signin')).not.toBeNull();
-      expect(el.querySelector('.step-locked')).not.toBeNull();
-      // Step two - the address form and the pay button - waits until they are signed in.
+      expect(el.querySelector('app-quick-address')).not.toBeNull();
+      expect(el.querySelector('app-phone-signin')).toBeNull();
+      expect(el.querySelectorAll('.step-locked').length).toBe(2);
       expect(el.querySelector('.place-order-btn')).toBeNull();
       expect(userServiceSpy.getProfile).not.toHaveBeenCalled();
       expect(walletServiceSpy.load).not.toHaveBeenCalled();
     });
 
-    it('opens step two on the account the number belongs to once it is verified', () => {
+    it('asks for the number once the address is in, keeping the address on this device', () => {
+      const fixture = create();
+      fixture.componentInstance.onAddressEntered(typedAddress);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('app-phone-signin')).not.toBeNull();
+      expect(deliveryAddressStub.select).toHaveBeenCalledWith(
+        jasmine.objectContaining({ fullAddress: typedAddress.fullAddress }),
+      );
+      // Priced straight away - the total is on screen before any sign-in.
+      expect(deliveryChargesServiceSpy.previewCharge).toHaveBeenCalledWith(18.57, 73.81, '411027');
+      // Nothing to save it to yet.
+      expect(userServiceSpy.saveAddress).not.toHaveBeenCalled();
+    });
+
+    it('opens payment on sign-in, still delivering to the address typed as a guest', () => {
       const fixture = create();
       const component = fixture.componentInstance;
+      component.onAddressEntered(typedAddress);
 
       authServiceSpy.user.set(authUser);
       component.onSignedIn({ session: authUser, isNewAccount: false, emailVerified: false });
@@ -769,35 +862,30 @@ describe('Checkout', () => {
       expect(userServiceSpy.getProfile).toHaveBeenCalled();
       expect(walletServiceSpy.load).toHaveBeenCalled();
       expect(component.signedInNote()).toBe('returning');
-      expect(component.selectedSavedAddress()).toEqual(defaultAddress);
+      expect(component.address()?.fullAddress).toBe(typedAddress.fullAddress);
+      expect(component.phone()).toBe('9999999999');
       expect(fixture.nativeElement.querySelector('app-phone-signin')).toBeNull();
       expect(fixture.nativeElement.querySelector('.place-order-btn')).not.toBeNull();
+      // Signing in carried it into the account already (DeliveryAddressService), so no second copy.
+      expect(userServiceSpy.saveAddress).not.toHaveBeenCalled();
     });
 
-    it('keeps the first address of a new account for next time, as its default', () => {
-      userServiceSpy.getProfile.and.returnValue(of({ ...profile, savedAddresses: [] }));
-      userServiceSpy.saveAddress.and.returnValue(of({}));
-      orderServiceSpy.placeOrder.and.returnValue(of(order));
+    it('saves the guest address itself when signing in did not carry it over', () => {
+      userServiceSpy.saveAddress.and.returnValue(of({ message: 'ok', label: 'Home 2' }));
       const fixture = create();
       const component = fixture.componentInstance;
+      component.onAddressEntered(typedAddress);
 
+      // This device already held an address for the account, which signing in switched to.
+      browsingAddress.set(defaultAddress);
       authServiceSpy.user.set(authUser);
-      component.onSignedIn({ session: authUser, isNewAccount: true, emailVerified: false });
-
-      expect(component.signedInNote()).toBe('created');
-      expect(component.saveNewAddress).toBeTrue();
-      expect(component.saveNewAddressLabel).toBe('Home');
-
-      component.houseNo = 'Flat 4B';
-      component.street = 'MG Road';
-      component.area = 'Kharadi';
-      component.pincode = '411014';
-      component.onManualLocationConfirmed({ lat: 18.55, lng: 73.94 });
-      component.placeOrder();
+      component.onSignedIn({ session: authUser, isNewAccount: false, emailVerified: false });
 
       expect(userServiceSpy.saveAddress).toHaveBeenCalledWith(
-        jasmine.objectContaining({ label: 'Home', isDefault: true }),
+        jasmine.objectContaining({ fullAddress: typedAddress.fullAddress, phone: '9999999999' }),
       );
+      expect(component.address()?.fullAddress).toBe(typedAddress.fullAddress);
+      expect(component.address()?.label).toBe('Home 2');
     });
   });
 
