@@ -47,18 +47,19 @@ describe('Offers', () => {
   it('lists both coupons with their minimums, taken from the same constants checkout uses', () => {
     const text = render();
 
-    expect(text).toContain('5% off orders of ₹1,000 or more');
-    expect(text).toContain('10% off orders of ₹2,000 or more');
+    expect(text).toContain('10% off your first order');
+    expect(text).toContain('5% off orders of ₹599 or more');
+    expect(text).toContain('WELCOME10');
     expect(text).toContain('SAVE5');
-    expect(text).toContain('SAVE10');
     expect(text).not.toContain('Exciting offers are on the way');
   });
 
   it('says what each coupon is worth on an order that only just qualifies', () => {
     const text = render();
 
-    expect(text).toContain('Save ₹50 on a ₹1,000 order');
-    expect(text).toContain('Save ₹200 on a ₹2,000 order');
+    // A capped offer says its cap rather than "and more on bigger ones".
+    expect(text).toContain('On orders of ₹199 or more, up to ₹50 off.');
+    expect(text).toContain('Save ₹30 on a ₹599 order');
   });
 
   it('mentions free delivery as automatic, not as a coupon', () => {
@@ -70,10 +71,9 @@ describe('Offers', () => {
 
     const text = render();
 
-    expect(text).toContain('Add ₹200 more to your cart to use this');
-    expect(text).toContain('Add ₹1,200 more to your cart to use this');
-    // ₹800 is already past the ₹500 free-delivery line.
+    // ₹800 clears both coupons' minimums.
     expect(text).toContain('Your cart qualifies');
+    expect(text).not.toContain('more to your cart to use this');
   });
 
   it('says nothing about progress to a shopper with an empty cart', () => {

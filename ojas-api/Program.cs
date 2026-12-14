@@ -386,6 +386,25 @@ _ = Task.Run(async () =>
     }
 });
 
+// Delivery moves from ₹/km to distance bands, once (non-blocking; see ApplyZoneDefaultsOnceAsync).
+// Not in Development: the integration tests run as Development and seed their own per-km rules,
+// which a background move racing the seed would quietly rewrite. Locally, set the bands from the
+// admin screen.
+if (!app.Environment.IsDevelopment()) _ = Task.Run(async () =>
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var delivery = scope.ServiceProvider.GetRequiredService<DeliveryChargesService>();
+        if (await delivery.ApplyZoneDefaultsOnceAsync())
+            app.Logger.LogInformation("Delivery pricing moved onto distance bands.");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Could not move delivery pricing onto distance bands.");
+    }
+});
+
 // One review per purchase: collapse duplicates an earlier build allowed, build the unique index,
 // and write every product's rating onto it for the catalogue cards (non-blocking).
 _ = Task.Run(async () =>

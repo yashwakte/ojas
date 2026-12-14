@@ -6,13 +6,11 @@ namespace OjasApi.Tests.Services;
 public class OrderPricingTests
 {
     [Theory]
-    [InlineData("SAVE5", 999.99, 0, 0, null)]
-    [InlineData("SAVE5", 1000, 5, 50, "SAVE5")]
+    [InlineData("SAVE5", 598.99, 0, 0, null)]
+    [InlineData("SAVE5", 599, 5, 29.95, "SAVE5")]
     [InlineData("SAVE5", 1500, 5, 75, "SAVE5")]
     [InlineData("save5", 1500, 5, 75, "SAVE5")] // case-insensitive, since it's a fixed button-driven pick, not free text
-    [InlineData("SAVE10", 1999.99, 0, 0, null)] // below SAVE10's own minimum - never falls back to SAVE5
-    [InlineData("SAVE10", 2000, 10, 200, "SAVE10")]
-    [InlineData("SAVE10", 5000, 10, 500, "SAVE10")]
+    [InlineData("SAVE10", 5000, 0, 0, null)] // retired 2026-12-14 - an old code is simply ignored
     [InlineData("NOT-A-CODE", 5000, 0, 0, null)]
     [InlineData(null, 5000, 0, 0, null)]
     public void ApplyCoupon_ValidatesCodeAndMinimumServerSide(string? code, decimal subtotal, decimal expectedPercentage, decimal expectedAmount, string? expectedCode)
@@ -22,6 +20,30 @@ public class OrderPricingTests
         percentage.ShouldBe(expectedPercentage);
         amount.ShouldBe(expectedAmount);
         appliedCode.ShouldBe(expectedCode);
+    }
+
+    [Theory]
+    [InlineData(198.99, true, 0, null)]       // under its minimum
+    [InlineData(199, true, 19.9, "WELCOME10")]
+    [InlineData(400, true, 40, "WELCOME10")]
+    [InlineData(800, true, 50, "WELCOME10")]  // 10% would be ₹80 - capped at ₹50
+    [InlineData(400, false, 0, null)]         // the account has bought before
+    public void Welcome10_IsFirstOrderOnly_AndCappedAtFifty(decimal subtotal, bool isFirstOrder, decimal expectedAmount, string? expectedCode)
+    {
+        var (_, amount, appliedCode) = OrderPricing.ApplyCoupon("WELCOME10", subtotal, isFirstOrder);
+
+        amount.ShouldBe(expectedAmount);
+        appliedCode.ShouldBe(expectedCode);
+    }
+
+    [Theory]
+    [InlineData(198.99, 20)]
+    [InlineData(199, 0)]
+    public void ADeliveryQuote_IsWaivedAtItsOwnBandsThreshold(decimal itemsTotal, decimal expectedCharge)
+    {
+        var nearBand = new DeliveryQuote(3.2, 20m, false, true, 25, false, 199m);
+
+        nearBand.ChargeFor(itemsTotal).ShouldBe(expectedCharge);
     }
 
     [Theory]

@@ -19,7 +19,8 @@ import { ProductService } from '../../services/product.service';
 import { CartService } from '../../services/cart.service';
 import { CheckoutService } from '../../services/checkout.service';
 import { AuthService } from '../../services/auth.service';
-import { FREE_DELIVERY_CART_THRESHOLD } from '../../constants/pricing';
+import { deliveryBands, lowestFreeDeliveryThreshold } from '../../constants/pricing';
+import { DeliveryChargesService } from '../../services/delivery-charges.service';
 import { RETURN_WINDOW_DAYS } from '../../constants/business';
 import { DeliveryAddressService } from '../../services/delivery-address.service';
 import { OrderEditDraftService } from '../../services/order-edit-draft.service';
@@ -80,7 +81,11 @@ export class ProductDetail {
 
   /** The one rule that actually makes delivery free. Everything else is priced from the delivery
    * pincode by the server, which is why this page no longer quotes a free-distance ring. */
-  readonly freeDeliveryThreshold = FREE_DELIVERY_CART_THRESHOLD;
+  private readonly deliveryCharges = inject(DeliveryChargesService);
+  /** Delivery bands, nearest first; empty when the shop is not priced by band. */
+  readonly deliveryBands = computed(() => deliveryBands(this.deliveryCharges.config()));
+  /** The nearest band's free-delivery line - the lowest there is. */
+  readonly freeDeliveryThreshold = computed(() => lowestFreeDeliveryThreshold(this.deliveryCharges.config()));
 
   /** The returns window, read from the shared constant so this page, the cart and the Refunds
    * and Cancellations policy can never quote three different numbers of days. */

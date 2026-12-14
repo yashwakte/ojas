@@ -154,6 +154,18 @@
   color: var(--ojas-text-light);
 }
 
+.offer-bands {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 0.84rem;
+  line-height: 1.6;
+  color: var(--ojas-text);
+
+  span {
+    color: var(--ojas-text-light);
+  }
+}
+
 .offer-code {
   margin-top: 10px !important;
   display: flex;

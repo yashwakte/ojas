@@ -77,6 +77,7 @@ public class DeliveryChargesController : ControllerBase
             quote.IsFree,
             quote.IsServiceable,
             quote.MaxRadiusKm,
-            quote.PricedByPincode));
+            quote.PricedByPincode,
+            quote.FreeDeliveryAbove));
     }
 }

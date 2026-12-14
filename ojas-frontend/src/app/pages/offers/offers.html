@@ -19,12 +19,21 @@
         </div>
         <div class="offer-body">
           <h2>
-            {{ offer.coupon.discountPercentage }}% off orders of
-            ₹{{ offer.coupon.minCartValue | number: '1.0-0' }} or more
+            @if (offer.coupon.firstOrderOnly) {
+              {{ offer.coupon.discountPercentage }}% off your first order
+            } @else {
+              {{ offer.coupon.discountPercentage }}% off orders of
+              ₹{{ offer.coupon.minCartValue | number: '1.0-0' }} or more
+            }
           </h2>
           <p class="offer-example">
-            Save ₹{{ offer.savingAtMinimum | number: '1.0-0' }} on a
-            ₹{{ offer.coupon.minCartValue | number: '1.0-0' }} order, and more on bigger ones.
+            @if (offer.coupon.maxDiscount) {
+              On orders of ₹{{ offer.coupon.minCartValue | number: '1.0-0' }} or more, up to
+              ₹{{ offer.coupon.maxDiscount | number: '1.0-0' }} off.
+            } @else {
+              Save ₹{{ offer.savingAtMinimum | number: '1.0-0' }} on a
+              ₹{{ offer.coupon.minCartValue | number: '1.0-0' }} order, and more on bigger ones.
+            }
           </p>
           <p class="offer-code">
             Coupon <span class="offer-code-chip">{{ offer.coupon.code }}</span>
@@ -52,8 +61,21 @@
         <mat-icon>local_shipping</mat-icon>
       </div>
       <div class="offer-body">
-        <h2>Free delivery on orders of ₹{{ freeDeliveryThreshold }} or more</h2>
-        <p class="offer-example">Applied automatically, no coupon needed.</p>
+        @if (knowsAddress() || !bands().length) {
+          <h2>Free delivery on orders of ₹{{ freeDeliveryThreshold() | number: '1.0-0' }} or more</h2>
+          <p class="offer-example">Applied automatically, no coupon needed.</p>
+        } @else {
+          <h2>Free delivery from ₹{{ freeDeliveryThreshold() | number: '1.0-0' }}</h2>
+          <p class="offer-example">Applied automatically, no coupon needed. The closer you are, the sooner it's free:</p>
+          <ul class="offer-bands">
+            @for (band of bands(); track band.upToKm) {
+              <li>
+                Up to {{ band.upToKm }} km: free over ₹{{ band.freeAbove | number: '1.0-0' }}
+                <span>(₹{{ band.charge | number: '1.0-0' }} below that)</span>
+              </li>
+            }
+          </ul>
+        }
         @if (qualifiesForFreeDelivery()) {
           <p class="offer-status offer-status--ready">
             <mat-icon aria-hidden="true">check_circle</mat-icon>
@@ -77,7 +99,15 @@
         The minimum is counted on the items in your order, after any product discount and before
         delivery.
       </li>
-      <li>Free delivery is added automatically once an order reaches ₹{{ freeDeliveryThreshold }}.</li>
+      <li>
+        Free delivery is added automatically once an order reaches the line for your area. Checkout
+        shows the delivery fee as soon as you add your address.
+      </li>
+      <li>First-order offers apply to your account's first order only.</li>
+      <li>
+        Pay online, or pay on delivery by UPI or cash on orders up to
+        ₹{{ maxCashOnDeliveryTotal | number: '1.0-0' }}.
+      </li>
     </ul>
   </section>
 

@@ -16,7 +16,8 @@
   @if (cashfreePaymentStatus(); as status) {
     <div
       class="cashfree-banner"
-      [class.cashfree-banner--paid]="status === 'paid'"
+      role="status"
+      [class.cashfree-banner--paid]="status === 'paid' || status === 'placed-cod'"
       [class.cashfree-banner--failed]="status === 'failed'"
     >
       @if (status === 'checking') {
@@ -25,6 +26,9 @@
       } @else if (status === 'paid') {
         <mat-icon>check_circle</mat-icon>
         <span>Payment successful! Your order is confirmed.</span>
+      } @else if (status === 'placed-cod') {
+        <mat-icon>check_circle</mat-icon>
+        <span>Order placed! Pay by UPI or cash when it's delivered.</span>
       } @else if (status === 'failed') {
         <mat-icon>error_outline</mat-icon>
         <span>
@@ -263,7 +267,20 @@
                   </div>
                 }
 
-                @if (amountDifference() > 0) {
+                @if (editIsCashOnDelivery()) {
+                  <div class="summary-diff same">
+                    <span>
+                      You'll pay
+                      <strong>{{ newTotal() | currency: 'INR' : 'symbol' : '1.2-2' }}</strong>
+                      on delivery
+                      @if (amountDifference() > 0) {
+                        ({{ amountDifference() | currency: 'INR' : 'symbol' : '1.2-2' }} more than before)
+                      } @else if (amountDifference() < 0) {
+                        ({{ -amountDifference() | currency: 'INR' : 'symbol' : '1.2-2' }} less than before)
+                      }
+                    </span>
+                  </div>
+                } @else if (amountDifference() > 0) {
                   <!-- The sentence is one element, not three loose text nodes around a
                        <strong>. Left bare inside a flex row each run became its own flex item and
                        wrapped on its own, which is what broke "You'll pay / <amount> / more online

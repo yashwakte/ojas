@@ -9,6 +9,7 @@ import {
   SUPPORT_HOURS,
   SUPPORT_PHONE,
 } from '../../constants/business';
+import { MAX_CASH_ON_DELIVERY_TOTAL } from '../../constants/pricing';
 
 /**
  * Content for the four policy pages Ojas is legally and commercially required to publish.
@@ -134,11 +135,15 @@ const terms: LegalDocument = {
     {
       heading: '4. Orders and payment',
       paragraphs: [
-        'Orders are paid for online. We do not offer cash on delivery. Payments are processed by ' +
-          'Cashfree Payments; we never see or store your full card details.',
-        'An order is confirmed only once payment has been confirmed by the payment gateway. If a ' +
-          'payment fails or is abandoned, nothing is charged, the items stay in your cart, and the ' +
-          'order does not stand.',
+        'Orders can be paid for online, or on delivery by UPI or cash. Pay on delivery is ' +
+          `available on orders up to ₹${MAX_CASH_ON_DELIVERY_TOTAL.toLocaleString('en-IN')}, for ` +
+          'an account with a verified mobile number, one open order at a time. Wallet credit can ' +
+          'only be used on orders paid online. Online payments are processed by Cashfree ' +
+          'Payments; we never see or store your full card details.',
+        'An order paid online is confirmed only once payment has been confirmed by the payment ' +
+          'gateway. If a payment fails or is abandoned, nothing is charged, the items stay in your ' +
+          'cart, and the order does not stand. A pay-on-delivery order is confirmed when it is ' +
+          'placed, and the full amount is due to the delivery partner when it arrives.',
       ],
     },
     {

@@ -14,12 +14,12 @@ describe('CouponPicker', () => {
   }
 
   it('isEligible reflects whether the cart clears each coupon minimum', () => {
-    const fixture = create(1200);
+    const fixture = create(300);
+    const welcome = COUPONS.find((c) => c.code === 'WELCOME10')!;
     const save5 = COUPONS.find((c) => c.code === 'SAVE5')!;
-    const save10 = COUPONS.find((c) => c.code === 'SAVE10')!;
 
-    expect(fixture.componentInstance.isEligible(save5)).toBeTrue();
-    expect(fixture.componentInstance.isEligible(save10)).toBeFalse();
+    expect(fixture.componentInstance.isEligible(welcome)).toBeTrue();
+    expect(fixture.componentInstance.isEligible(save5)).toBeFalse();
   });
 
   it('choose emits the code and closes when picking an eligible, unapplied coupon', () => {

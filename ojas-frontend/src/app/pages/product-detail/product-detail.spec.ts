@@ -332,7 +332,7 @@ describe('ProductDetail', () => {
     const fixture = create();
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.freeDeliveryThreshold).toBe(FREE_DELIVERY_CART_THRESHOLD);
+    expect(fixture.componentInstance.freeDeliveryThreshold()).toBe(FREE_DELIVERY_CART_THRESHOLD);
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain(`Free on orders over ₹${FREE_DELIVERY_CART_THRESHOLD}`);

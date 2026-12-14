@@ -13,7 +13,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { CountUpDirective } from '../../directives/count-up.directive';
 import { WelcomeService } from '../../services/welcome.service';
 import { ProductService } from '../../services/product.service';
-import { FREE_DELIVERY_CART_THRESHOLD } from '../../constants/pricing';
+import { lowestFreeDeliveryThreshold } from '../../constants/pricing';
+import { DeliveryChargesService } from '../../services/delivery-charges.service';
 import { HomePosters } from '../home-posters/home-posters';
 
 /**
@@ -43,7 +44,10 @@ export class HomeHero {
   private readonly welcome = inject(WelcomeService);
   private readonly productService = inject(ProductService);
 
-  readonly freeDeliveryFrom = FREE_DELIVERY_CART_THRESHOLD;
+  private readonly deliveryCharges = inject(DeliveryChargesService);
+
+  /** The nearest band's free-delivery line - "from", because further away it is higher. */
+  readonly freeDeliveryFrom = computed(() => lowestFreeDeliveryThreshold(this.deliveryCharges.config()));
 
   /**
    * "30+ Products": the Ojas range as the owner describes it (September 2026). Deliberately not

@@ -5,11 +5,15 @@ import { MatIconModule } from '@angular/material/icon';
 import {
   COUPONS,
   Coupon,
-  FREE_DELIVERY_CART_THRESHOLD,
+  MAX_CASH_ON_DELIVERY_TOTAL,
   calculateCouponDiscount,
+  deliveryBands,
+  lowestFreeDeliveryThreshold,
   roundMoney,
 } from '../../constants/pricing';
 import { CartService } from '../../services/cart.service';
+import { DeliveryChargesService } from '../../services/delivery-charges.service';
+import { DeliveryAddressService } from '../../services/delivery-address.service';
 
 interface CouponOffer {
   coupon: Coupon;
@@ -35,9 +39,23 @@ interface CouponOffer {
 })
 export class Offers {
   private readonly cart = inject(CartService);
+  private readonly deliveryCharges = inject(DeliveryChargesService);
+  private readonly deliveryAddress = inject(DeliveryAddressService);
 
-  readonly freeDeliveryThreshold = FREE_DELIVERY_CART_THRESHOLD;
   readonly cartTotal = this.cart.totalAmount;
+  readonly maxCashOnDeliveryTotal = MAX_CASH_ON_DELIVERY_TOTAL;
+
+  /** Delivery is priced by distance band; each band has its own free-delivery line. */
+  readonly bands = computed(() => deliveryBands(this.deliveryCharges.config()));
+
+  /** The line for the address the customer is shopping against, when they have picked one. */
+  private readonly ownThreshold = computed(() => this.deliveryAddress.quote()?.freeDeliveryAbove ?? null);
+  readonly knowsAddress = computed(() => this.ownThreshold() !== null);
+
+  /** Their own address's line when known; otherwise the nearest band's, which is the lowest. */
+  readonly freeDeliveryThreshold = computed(
+    () => this.ownThreshold() ?? lowestFreeDeliveryThreshold(this.deliveryCharges.config()),
+  );
 
   readonly couponOffers = computed<CouponOffer[]>(() => {
     const total = this.cartTotal();
@@ -49,12 +67,15 @@ export class Offers {
     }));
   });
 
-  readonly qualifiesForFreeDelivery = computed(() => this.cartTotal() >= FREE_DELIVERY_CART_THRESHOLD);
+  /** Only said for a known address: "your cart qualifies" against the nearest band's line would
+   * be untrue for a customer further away. */
+  readonly qualifiesForFreeDelivery = computed(
+    () => this.knowsAddress() && this.cartTotal() >= this.freeDeliveryThreshold(),
+  );
 
   readonly freeDeliveryShortfall = computed(() => {
     const total = this.cartTotal();
-    return total > 0 && total < FREE_DELIVERY_CART_THRESHOLD
-      ? roundMoney(FREE_DELIVERY_CART_THRESHOLD - total)
-      : null;
+    const threshold = this.freeDeliveryThreshold();
+    return this.knowsAddress() && total > 0 && total < threshold ? roundMoney(threshold - total) : null;
   });
 }

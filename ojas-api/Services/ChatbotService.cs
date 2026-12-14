@@ -98,10 +98,29 @@ public class ChatbotService
                 MainMenu);
         }
 
-        var reply = $"Delivery is free within {config.FreeDeliveryUpToKm:0.#} km of our store. " +
-            $"Beyond that, it's ₹{config.PerKmChargeAfterFree:0.##} per km.";
-        if (config.MaxDeliveryRadiusKm > 0)
-            reply += $" We currently deliver up to {config.MaxDeliveryRadiusKm:0.#} km away.";
+        string reply;
+        if (config.ChargesByZone)
+        {
+            // "Up to 5 km: ₹20, free on orders of ₹199 or more." - one sentence per band, nearest first.
+            var previous = 0.0;
+            var bands = config.Zones!.OrderBy(z => z.UpToKm).Select(z =>
+            {
+                var span = previous <= 0 ? $"Up to {z.UpToKm:0.#} km" : $"{previous:0.#}-{z.UpToKm:0.#} km";
+                previous = z.UpToKm;
+                return z.Charge <= 0
+                    ? $"{span}: free."
+                    : $"{span}: ₹{z.Charge:0.##}, free on orders of ₹{z.FreeAbove:0.##} or more.";
+            });
+            reply = "Delivery from our store in Sangvi, Pune - " + string.Join(" ", bands) +
+                " You can pay online or on delivery.";
+        }
+        else
+        {
+            reply = $"Delivery is free within {config.FreeDeliveryUpToKm:0.#} km of our store. " +
+                $"Beyond that, it's ₹{config.PerKmChargeAfterFree:0.##} per km.";
+            if (config.MaxDeliveryRadiusKm > 0)
+                reply += $" We currently deliver up to {config.MaxDeliveryRadiusKm:0.#} km away.";
+        }
 
         return new ChatbotResponse(reply, Escalate: false, MainMenu);
     }

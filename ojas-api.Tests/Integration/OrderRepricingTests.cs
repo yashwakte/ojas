@@ -251,7 +251,7 @@ public class OrderRepricingTests : IDisposable
     public async Task EditKeepsAnAppliedCoupon_RatherThanSilentlyDroppingIt()
     {
         await SeedDeliveryChargesAsync();
-        // 12 x 100 = 1200, clears SAVE5's 1000 minimum.
+        // 12 x 100 = 1200, clears SAVE5's 599 minimum.
         var (order, csrf) = await PlaceOrderAsync(Items(12), "SAVE5");
         order.CouponCode.ShouldBe("SAVE5");
 
@@ -319,19 +319,20 @@ public class OrderRepricingTests : IDisposable
     /// <summary>Adding can only ever make a coupon more applicable, never less - so the discount
     /// the customer already had survives, and a bigger tier can even come into reach.</summary>
     [Fact]
-    public async Task AddingItems_KeepsTheCouponAndCanReachABiggerTier()
+    public async Task AddingItems_KeepsTheWelcomeCoupon_OnTheOrderThatUsedIt()
     {
         await SeedDeliveryChargesAsync();
-        var (order, csrf) = await PlaceOrderAsync(Items(12), "SAVE5"); // 1200
-        order.DiscountAmount.ShouldBe(60m);
+        var (order, csrf) = await PlaceOrderAsync(Items(3), "WELCOME10"); // 300
+        order.DiscountAmount.ShouldBe(30m);
 
-        // Up to 2100, which clears SAVE10's minimum.
-        var result = await EditOrderAsync(order.Id, csrf, Items(21), "SAVE10");
+        // Up to 600. The first-order rule must not count the very order being edited, and the
+        // ₹50 cap still holds on the bigger basket.
+        var result = await EditOrderAsync(order.Id, csrf, Items(6), "WELCOME10");
 
         result.RemovedCouponCode.ShouldBeNull();
         result.Order.PendingAmendment.ShouldBeNull(); // Nothing was paid, so nothing is staged.
-        result.Order.CouponCode.ShouldBe("SAVE10");
-        result.Order.DiscountAmount.ShouldBe(210m);
+        result.Order.CouponCode.ShouldBe("WELCOME10");
+        result.Order.DiscountAmount.ShouldBe(50m);
     }
 
     [Fact]

@@ -126,9 +126,19 @@ export interface DeliveryChargesConfig {
   serviceableAreas: ServiceableArea[];
   /** What delivery costs for a serviceable pincode that doesn't name its own charge. */
   defaultDeliveryCharge: number;
+  /** Flat-fee distance bands, nearest first. When there are any they replace the per-km rule,
+   * and the furthest band's edge is the delivery radius. */
+  zones?: DeliveryZone[];
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One distance band: up to `upToKm` from the warehouse costs `charge`, waived from `freeAbove`. */
+export interface DeliveryZone {
+  upToKm: number;
+  charge: number;
+  freeAbove: number;
 }
 
 export interface UpdateDeliveryChargesRequest {
@@ -140,6 +150,7 @@ export interface UpdateDeliveryChargesRequest {
   maxDeliveryRadiusKm?: number;
   serviceableAreas?: ServiceableArea[];
   defaultDeliveryCharge?: number;
+  zones?: DeliveryZone[];
   isActive?: boolean;
 }
 
@@ -152,6 +163,8 @@ export interface DeliveryChargeCalculation {
   maxRadiusKm: number;
   /** True when the charge came from the serviceable-pincode list rather than the map pin. */
   pricedByPincode?: boolean;
+  /** The items total at which this delivery becomes free — per band, so it comes with the quote. */
+  freeDeliveryAbove?: number;
 }
 
 export interface CampaignBannerConfig {
@@ -342,6 +355,13 @@ export interface PlaceOrderRequest {
   /** Names a failed order this one replaces, so the dead attempt drops out of the customer's
    * list once its replacement exists. The server only honours it for their own failed order. */
   retryOfOrderId?: string | null;
+  /** 'COD' is Pay on Delivery. Absent means online. */
+  paymentMethod?: 'Online' | 'COD';
+}
+
+/** Which offers the signed-in customer can still use. */
+export interface OfferEligibility {
+  firstOrder: boolean;
 }
 
 /** Same shape as placing an order — the server recomputes totals either way. Sending
@@ -414,7 +434,7 @@ export interface OrderResponse {
   deliveryDistanceKm: number;
   totalAmount: number;
   status: string;
-  /** "Cashfree" for every new order. Orders placed before COD was retired still say "COD". */
+  /** "Cashfree" when paid online, "COD" for Pay on Delivery, "Wallet" when credit covered it. */
   paymentMethod: string;
   /** "Pending" | "Paid" | "PartiallyPaid" | "Failed", or legacy COD "Collected". */
   paymentStatus: string;
@@ -814,7 +834,7 @@ function roundToPaise(value: number): number {
  * Deliberately excludes:
  *  - a failed payment, whose route forward is "Try payment again" — standing an order down
  *    cancels it and puts the stock back, so it is re-placed rather than paid for;
- *  - a legacy Cash on Delivery order, which is settled at the door;
+ *  - a Pay-on-Delivery order, which is settled at the door;
  *  - an order with a pending amendment, which has its own Pay button for its own amount. Offering
  *    both is how a customer pays twice for the same change.
  */
@@ -926,7 +946,7 @@ export function deliveryEstimate(order: OrderResponse, now = new Date()): Delive
   const status = order.status.toLowerCase();
   if (status === 'delivered' || status === 'cancelled') return null;
   if (isPaymentFailed(order)) return null;
-  // Legacy COD orders are the one kind that is genuinely on its way while still unpaid.
+  // Pay-on-Delivery orders are the one kind that is genuinely on its way while still unpaid.
   if (order.amountPaid <= 0 && order.paymentMethod !== 'COD') return null;
 
   const placed = new Date(order.createdAt);
@@ -944,8 +964,7 @@ export function deliveryEstimate(order: OrderResponse, now = new Date()): Delive
   return { label: `Arriving in ${deliveryDaysLabel()}, by ${formatDay(to)}`, delayed: false };
 }
 
-/** Orders placed before Cash on Delivery was retired. No new order can be one, but these still
- * exist and are still the only kind where money changes hands at the door. */
+/** Pay on Delivery: the only kind of order where money changes hands at the door. */
 export function isCashOnDelivery(order: OrderResponse): boolean {
   return order.paymentMethod === 'COD';
 }
@@ -966,7 +985,7 @@ export function paymentIcon(order: OrderResponse): string {
   }
 }
 
-/** True when the order is square: paid online, or cash taken at the door for a legacy COD one. */
+/** True when the order is square: paid online, or collected at the door for a Pay-on-Delivery one. */
 export function isPaymentSettled(order: OrderResponse): boolean {
   return order.paymentStatus === 'Paid' || order.paymentStatus === 'Collected';
 }

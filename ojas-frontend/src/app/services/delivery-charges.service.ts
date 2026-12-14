@@ -126,7 +126,7 @@ export class DeliveryChargesService {
     // can omit it, and an absent radius means "no limit", same as 0.
     config:
       | (Pick<DeliveryChargesConfig, 'freeDeliveryUpToKm' | 'perKmChargeAfterFree' | 'isActive'> &
-          Partial<Pick<DeliveryChargesConfig, 'maxDeliveryRadiusKm'>>)
+          Partial<Pick<DeliveryChargesConfig, 'maxDeliveryRadiusKm' | 'zones'>>)
       | null = this._config(),
   ): { charge: number; isFree: boolean; breakdown: string; isServiceable: boolean } {
     if (!config || !config.isActive) {
@@ -135,6 +135,31 @@ export class DeliveryChargesService {
         isFree: true,
         isServiceable: true,
         breakdown: 'Delivery charges not configured',
+      };
+    }
+
+    // Distance bands, when the shop has them, replace the per-km rule - and the furthest band's
+    // edge is the delivery radius. Mirrors DeliveryChargesService.QuoteByZone on the server.
+    const zones = [...(config.zones ?? [])].sort((a, b) => a.upToKm - b.upToKm);
+    if (zones.length) {
+      const band = zones.find((z) => distanceKm <= z.upToKm);
+      if (!band) {
+        const edge = zones[zones.length - 1].upToKm;
+        return {
+          charge: 0,
+          isFree: false,
+          isServiceable: false,
+          breakdown: `Outside the ${edge} km delivery area (${distanceKm.toFixed(1)} km away)`,
+        };
+      }
+      return {
+        charge: band.charge,
+        isFree: band.charge === 0,
+        isServiceable: true,
+        breakdown:
+          band.charge === 0
+            ? `Free within ${band.upToKm} km`
+            : `Up to ${band.upToKm} km: ₹${band.charge}, free on orders over ₹${band.freeAbove}`,
       };
     }
 

@@ -258,8 +258,8 @@
           <!-- Trust Badges -->
           <div class="trust-badges">
             <span><mat-icon>lock</mat-icon> Secure Payments</span>
-            <!-- Was "Cash on Delivery", which stopped being on offer when COD was retired -
-                 promising it here is a promise checkout can't keep. -->
+            <!-- Back since 2026-12-14, for orders up to the cap (MAX_CASH_ON_DELIVERY_TOTAL). -->
+            <span><mat-icon>payments</mat-icon> Pay on Delivery up to ₹1,000</span>
             <span><mat-icon>bolt</mat-icon> Delivery in 1–2 Days</span>
             <span><mat-icon>verified</mat-icon> Quality Assured</span>
             <span><mat-icon>assignment_return</mat-icon> {{ returnWindowDays }}-Day Returns</span>
@@ -318,7 +318,7 @@
                     <span class="deliver-to-charge">
                       Delivery ₹{{ q.charge | number: '1.2-2' }}
                       <span class="deliver-to-free-hint"
-                        >— free on orders over ₹{{ freeDeliveryThreshold }}</span
+                        >— free on orders over ₹{{ q.freeDeliveryAbove ?? freeDeliveryThreshold() }}</span
                       >
                     </span>
                   }
@@ -388,14 +388,21 @@
               <mat-icon>local_shipping</mat-icon>
               <div>
                 <strong>Delivery Charge</strong>
-                <!-- Delivery is priced from the delivery pincode, not from a distance ring, and the
-                     one way to get it free is the cart threshold. This used to promise "free within
-                     N km of our warehouse", which stopped being true when pincode pricing replaced
-                     distance pricing - see DeliveryChargesService.QuoteByPincode. -->
-                <span>
-                  Free on orders over ₹{{ freeDeliveryThreshold }}. Below that it depends on your
-                  delivery pincode and is shown at checkout.
-                </span>
+                <!-- Read from the live delivery rules, so it cannot promise a line checkout won't keep.
+                     By band (since 2026-12-14): the nearer the address, the lower the line. -->
+                @if (deliveryBands().length) {
+                  <span>
+                    Free from ₹{{ freeDeliveryThreshold() }} nearby.
+                    @for (band of deliveryBands(); track band.upToKm; let last = $last) {
+                      Up to {{ band.upToKm }} km: ₹{{ band.charge }}, free over ₹{{ band.freeAbove }}{{ last ? '.' : ';' }}
+                    }
+                  </span>
+                } @else {
+                  <span>
+                    Free on orders over ₹{{ freeDeliveryThreshold() }}. Below that it depends on your
+                    delivery address and is shown at checkout.
+                  </span>
+                }
               </div>
             </div>
             <div class="delivery-item">

@@ -284,7 +284,19 @@ public record PlaceOrderRequest(
 	[Required, MinLength(1), MaxLength(60)] List<OrderItemDto> Items,
 	[MaxLength(32)] string? CouponCode = null,
 	bool UseWallet = true,
-	[MaxLength(64)] string? RetryOfOrderId = null);
+	[MaxLength(64)] string? RetryOfOrderId = null,
+	[RegularExpression("^(Online|COD)$")] string PaymentMethod = PlaceOrderPaymentMethods.Online);
+
+/// <summary>How the customer chose to pay at checkout. "COD" is Pay on Delivery.</summary>
+public static class PlaceOrderPaymentMethods
+{
+	public const string Online = "Online";
+	public const string CashOnDelivery = "COD";
+}
+
+/// <summary>Which offers this account can still use - asked by checkout so it never shows a coupon
+/// the server would then quietly decline.</summary>
+public record OfferEligibilityResponse(bool FirstOrder);
 public record UpdateOrderStatusRequest([Required] string Status);
 public record UpdateMyOrderRequest(
 	[Required, MaxLength(80)] string FullName,
@@ -549,7 +561,8 @@ public record DeliveryChargeCalculationResponse(
 	bool IsFree,
 	bool IsServiceable,
 	double MaxRadiusKm,
-	bool PricedByPincode = false);
+	bool PricedByPincode = false,
+	decimal FreeDeliveryAbove = 0m);
 
 /// <summary>Topic always comes from a quick-reply button the frontend rendered - there is no
 /// free-text input, so nothing here is ever guessed from typed text. Null/absent means "show the

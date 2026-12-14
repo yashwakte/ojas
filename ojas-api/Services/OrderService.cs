@@ -7,8 +7,20 @@ public class OrderService(IMongoDbService db)
 {
     private readonly IMongoCollection<Order> _orders = db.Orders;
 
-    /// <summary>Cash on Delivery was retired - every new order is paid online.</summary>
+    /// <summary>Paid at Cashfree's hosted page.</summary>
     public const string OnlinePaymentMethod = "Cashfree";
+
+    /// <summary>
+    /// Pay on Delivery - cash or UPI to our own rider at the door. Retired 2026-08-22 and brought
+    /// back 2026-12-14, when three months of ads had produced no order at all from a customer who
+    /// had never heard of Ojas and was being asked to pay up front. Such an order is placed
+    /// already "Pending" with nothing owed online: it is never an unpaid twin, never offered a Pay
+    /// button, and its money is recorded by the rider's "payment collected".
+    /// </summary>
+    public const string CashOnDeliveryPaymentMethod = "COD";
+
+    public static bool IsCashOnDelivery(Order order) =>
+        string.Equals(order.PaymentMethod, CashOnDeliveryPaymentMethod, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>An order whose wallet balance covered the entire total never reaches the gateway.
     /// It stops being one the moment any gateway payment lands against it - see
@@ -76,6 +88,48 @@ public class OrderService(IMongoDbService db)
     // it exists so an admin never mistakes an underpaid order for a settled one.
     public static readonly HashSet<string> AllowedPaymentStatuses =
         ["Pending", "Collected", "Paid", "PartiallyPaid", "Failed"];
+
+    /// <summary>
+    /// Whether this account has already bought something - the test for a first-order coupon.
+    /// A purchase is an order that was not cancelled and either took money (paid, part-paid, paid
+    /// from wallet) or is Pay on Delivery. An online order still waiting at the payment page does
+    /// not count, so walking away from Cashfree and coming back does not cost the customer their
+    /// welcome offer. <paramref name="excludeOrderId"/> is the order being edited, which must not
+    /// disqualify itself.
+    /// </summary>
+    public async Task<bool> HasPurchasedBeforeAsync(string userId, string? excludeOrderId = null)
+    {
+        var filter = Builders<Order>.Filter.And(
+            Builders<Order>.Filter.Eq(o => o.UserId, userId),
+            Builders<Order>.Filter.Ne(o => o.Status, "Cancelled"),
+            Builders<Order>.Filter.Or(
+                Builders<Order>.Filter.In(o => o.PaymentStatus, new[] { "Paid", "PartiallyPaid", "Collected" }),
+                Builders<Order>.Filter.Eq(o => o.PaymentMethod, CashOnDeliveryPaymentMethod)));
+
+        if (!string.IsNullOrEmpty(excludeOrderId))
+            filter &= Builders<Order>.Filter.Ne(o => o.Id, excludeOrderId);
+
+        return await _orders.Find(filter).AnyAsync();
+    }
+
+    /// <summary>The customer's Pay-on-Delivery order that has not been delivered or cancelled
+    /// yet, if any. One at a time per account limits what an unattended order can cost.</summary>
+    /// <param name="excludeOrderId">The order just inserted, when this runs straight after the
+    /// insert to settle two placements that raced past the check. Oldest first, so the race is
+    /// decided in favour of the order that already existed.</param>
+    public async Task<Order?> FindOpenCashOnDeliveryOrderAsync(string userId, string? excludeOrderId = null)
+    {
+        var filter = Builders<Order>.Filter.And(
+            Builders<Order>.Filter.Eq(o => o.UserId, userId),
+            Builders<Order>.Filter.Eq(o => o.PaymentMethod, CashOnDeliveryPaymentMethod),
+            Builders<Order>.Filter.Eq(o => o.ReplacedByOrderId, null),
+            Builders<Order>.Filter.Nin(o => o.Status, new[] { "Delivered", "Cancelled" }));
+
+        if (!string.IsNullOrEmpty(excludeOrderId))
+            filter &= Builders<Order>.Filter.Ne(o => o.Id, excludeOrderId);
+
+        return await _orders.Find(filter).SortBy(o => o.CreatedAt).FirstOrDefaultAsync();
+    }
 
     public async Task<Order> CreateOrderAsync(Order order)
     {
@@ -171,6 +225,9 @@ public class OrderService(IMongoDbService db)
                 Builders<Order>.Filter.Eq(o => o.UserId, userId),
                 Builders<Order>.Filter.Eq(o => o.ReplacedByOrderId, null),
                 Builders<Order>.Filter.Eq(o => o.Status, "Pending"),
+                // A Pay-on-Delivery order owes nothing online and is not waiting at the gateway;
+                // collapsing a new basket into it would answer with a payment page for cash.
+                Builders<Order>.Filter.Ne(o => o.PaymentMethod, CashOnDeliveryPaymentMethod),
                 // "PartiallyPaid" belongs here as much as "Pending": an order the wallet part-paid
                 // whose gateway leg was never completed is still an order awaiting payment, and
                 // leaving it out is how a customer with wallet credit got duplicates anyway.
@@ -229,6 +286,7 @@ public class OrderService(IMongoDbService db)
             replacement.ReplacedByOrderId != null ||
             !string.Equals(replacement.Status, "Pending", StringComparison.OrdinalIgnoreCase) ||
             replacement.PendingAmendment != null ||
+            IsCashOnDelivery(replacement) ||
             replacement.PaymentStatus is not ("Pending" or "PartiallyPaid"))
             return null;
 

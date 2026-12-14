@@ -45,6 +45,20 @@
         @if (!editing()) {
           <div class="config-display">
             <div class="config-grid">
+              @if (savedZones().length) {
+              <div class="config-item highlight config-item--wide">
+                <div class="config-label">Delivery bands</div>
+                <ul class="zone-list">
+                  @for (zone of savedZones(); track zone.upToKm) {
+                    <li>
+                      <strong>Up to {{ zone.upToKm }} km</strong>
+                      <span>₹{{ zone.charge }}, free on orders over ₹{{ zone.freeAbove }}</span>
+                    </li>
+                  }
+                </ul>
+                <div class="config-description">Orders beyond the last band are refused</div>
+              </div>
+              } @else {
               <div class="config-item highlight">
                 <div class="config-label">Free Delivery Up To</div>
                 <div class="config-value">
@@ -76,6 +90,7 @@
                 </div>
                 <div class="config-description">Orders pinned beyond this radius are refused</div>
               </div>
+              }
 
               <div class="config-item">
                 <div class="config-label">Warehouse Location</div>
@@ -217,6 +232,46 @@
             <div class="form-section">
               <h3>Delivery Pricing Rules</h3>
 
+              @if (chargesByZone()) {
+                <p class="section-hint">
+                  Priced by distance band. Each band has a flat charge, waived once the order's
+                  items reach its free-delivery line. Beyond the last band we don't deliver.
+                </p>
+                <div class="zone-editor" role="group" aria-label="Delivery bands">
+                  <div class="zone-row zone-row--head" aria-hidden="true">
+                    <span>Up to (km)</span><span>Charge (₹)</span><span>Free over (₹)</span><span></span>
+                  </div>
+                  @for (zone of formData().zones; track $index; let i = $index) {
+                    <div class="zone-row">
+                      <input type="number" min="0.5" step="0.5" [attr.aria-label]="'Band ' + (i + 1) + ' reaches (km)'"
+                        [name]="'zoneKm' + i" [ngModel]="zone.upToKm" (ngModelChange)="updateZone(i, 'upToKm', $event)" />
+                      <input type="number" min="0" step="1" [attr.aria-label]="'Band ' + (i + 1) + ' charge (₹)'"
+                        [name]="'zoneCharge' + i" [ngModel]="zone.charge" (ngModelChange)="updateZone(i, 'charge', $event)" />
+                      <input type="number" min="0" step="1" [attr.aria-label]="'Band ' + (i + 1) + ' free over (₹)'"
+                        [name]="'zoneFree' + i" [ngModel]="zone.freeAbove" (ngModelChange)="updateZone(i, 'freeAbove', $event)" />
+                      <button mat-icon-button type="button" (click)="removeZone(i)"
+                        [attr.aria-label]="'Remove band ' + (i + 1)">
+                        <mat-icon>delete_outline</mat-icon>
+                      </button>
+                    </div>
+                  }
+                  @if (zoneError()) {
+                    <p class="zone-error" role="alert">{{ zoneError() }}</p>
+                  }
+                  <div class="zone-actions">
+                    <button mat-stroked-button type="button" (click)="addZone()">
+                      <mat-icon>add</mat-icon> Add band
+                    </button>
+                    <button mat-button type="button" (click)="usePerKm()">Switch to per-km pricing</button>
+                  </div>
+                </div>
+              } @else {
+                <div class="zone-actions">
+                  <button mat-stroked-button type="button" (click)="useZones()">
+                    <mat-icon>straighten</mat-icon> Switch to distance bands
+                  </button>
+                </div>
+
               <div class="form-row two-col">
                 <mat-form-field appearance="outline">
                   <mat-label>Free Delivery Up To (km)</mat-label>
@@ -273,6 +328,8 @@
                   <mat-hint>Orders beyond this distance are refused. Set 0 for no limit.</mat-hint>
                 </mat-form-field>
               </div>
+
+              }
 
               <!-- Serviceable pincodes. These decide both where we deliver and what it costs;
                    the customer's map pin is navigation only once any are listed, which is what

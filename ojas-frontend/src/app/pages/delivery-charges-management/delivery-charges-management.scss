@@ -637,3 +637,75 @@ mat-form-field {
   white-space: nowrap;
   border: 0;
 }
+
+// ===== DISTANCE BANDS =====
+.config-item--wide {
+  grid-column: 1 / -1;
+}
+
+.zone-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 0.9rem;
+  }
+
+  span {
+    color: var(--ojas-text-light);
+  }
+}
+
+.zone-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.zone-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 40px;
+  gap: 8px;
+  align-items: center;
+
+  input {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--ojas-border, #e0dcd8);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 0.9rem;
+
+    &:focus {
+      outline: 2px solid var(--ojas-ink, #2d2d2d);
+      outline-offset: 1px;
+    }
+  }
+
+  &--head span {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ojas-text-light);
+  }
+}
+
+.zone-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.zone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}

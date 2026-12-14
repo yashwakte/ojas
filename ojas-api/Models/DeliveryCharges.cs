@@ -25,6 +25,37 @@ public class ServiceableArea
     public string? Label { get; set; }
 }
 
+/// <summary>
+/// One distance band: everything up to <see cref="UpToKm"/> from the warehouse (and beyond the
+/// previous band) is charged <see cref="Charge"/>, waived once the items reach
+/// <see cref="FreeAbove"/>.
+/// </summary>
+public class DeliveryZone
+{
+    [BsonElement("upToKm")]
+    public double UpToKm { get; set; }
+
+    [BsonElement("charge")]
+    public decimal Charge { get; set; }
+
+    /// <summary>The items total at which delivery to this band becomes free.</summary>
+    [BsonElement("freeAbove")]
+    public decimal FreeAbove { get; set; }
+
+    /// <summary>The bands agreed with the owner on 2026-12-14, from the cost of a two-wheeler
+    /// round trip (about ₹6 per km of distance plus ₹10 handling) against a 28% margin after
+    /// gateway fees: each threshold is at or above the order size that pays for its own delivery.</summary>
+    public static List<DeliveryZone> Defaults() =>
+    [
+        new() { UpToKm = 5, Charge = 20m, FreeAbove = 199m },
+        new() { UpToKm = 12, Charge = 40m, FreeAbove = 349m },
+        new() { UpToKm = 25, Charge = 60m, FreeAbove = 599m },
+    ];
+}
+
+// Tolerates fields a newer build wrote. Without it, a rollback to a build that predates a field
+// (zones, 2026-12-14) cannot read the one delivery document and every checkout fails.
+[BsonIgnoreExtraElements]
 public class DeliveryCharges
 {
     [BsonId]
@@ -68,6 +99,24 @@ public class DeliveryCharges
     /// <summary>What delivery costs for a serviceable pincode that doesn't name its own charge.</summary>
     [BsonElement("defaultDeliveryCharge")]
     public decimal DefaultDeliveryCharge { get; set; }
+
+    /// <summary>
+    /// Flat-fee distance bands, nearest first. When there are any, they replace the per-km rule
+    /// above: a customer is quoted one round figure for their band ("₹40, free above ₹349")
+    /// instead of a per-km amount that was only known once they had pinned the map, and the
+    /// furthest band's edge is the delivery radius.
+    ///
+    /// Introduced 2026-12-14 after a ₹15/km-from-zero rule was found to be charging ₹150 to
+    /// deliver a ₹120 basket ten kilometres away, about twice what the trip costs.
+    /// </summary>
+    /// <remarks>Null in a save means "not sent", and keeps the bands already stored (see
+    /// DeliveryChargesService.UpsertAsync): an admin page loaded before bands existed would
+    /// otherwise wipe them the next time it saved the warehouse. An empty list removes them.</remarks>
+    [BsonElement("zones")]
+    public List<DeliveryZone>? Zones { get; set; }
+
+    /// <summary>True once delivery is priced by distance band rather than per km.</summary>
+    public bool ChargesByZone => Zones is { Count: > 0 };
 
     /// <summary>True once delivery is priced from the pincode list rather than from a map pin.</summary>
     public bool ChargesByPincode => ServiceableAreas.Count > 0;

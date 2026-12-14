@@ -13,7 +13,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatChipsModule } from '@angular/material/chips';
 import { DeliveryChargesService } from '../../services/delivery-charges.service';
-import { DeliveryChargesConfig, UpdateDeliveryChargesRequest } from '../../models/interfaces';
+import { DeliveryChargesConfig, DeliveryZone, UpdateDeliveryChargesRequest } from '../../models/interfaces';
 import { MapPicker } from '../../components/map-picker/map-picker';
 
 @Component({
@@ -79,19 +79,90 @@ export class DeliveryChargesManagement implements OnInit {
     effect(() => {
       const cfg = this.config();
       if (cfg && !this.editing()) {
-        this.formData.set({
-          warehouseAddress: cfg.warehouseAddress,
-          warehouseLatitude: cfg.warehouseLatitude,
-          warehouseLongitude: cfg.warehouseLongitude,
-          freeDeliveryUpToKm: cfg.freeDeliveryUpToKm,
-          perKmChargeAfterFree: cfg.perKmChargeAfterFree,
-          maxDeliveryRadiusKm: cfg.maxDeliveryRadiusKm,
-          serviceableAreas: (cfg.serviceableAreas ?? []).map((a) => ({ ...a })),
-          defaultDeliveryCharge: cfg.defaultDeliveryCharge ?? 0,
-          isActive: cfg.isActive,
-        });
+        this.formData.set(this.formFrom(cfg));
       }
     });
+  }
+
+  private formFrom(cfg: DeliveryChargesConfig): UpdateDeliveryChargesRequest {
+    return {
+      warehouseAddress: cfg.warehouseAddress,
+      warehouseLatitude: cfg.warehouseLatitude,
+      warehouseLongitude: cfg.warehouseLongitude,
+      freeDeliveryUpToKm: cfg.freeDeliveryUpToKm,
+      perKmChargeAfterFree: cfg.perKmChargeAfterFree,
+      maxDeliveryRadiusKm: cfg.maxDeliveryRadiusKm,
+      serviceableAreas: (cfg.serviceableAreas ?? []).map((a) => ({ ...a })),
+      defaultDeliveryCharge: cfg.defaultDeliveryCharge ?? 0,
+      zones: (cfg.zones ?? []).map((z) => ({ ...z })),
+      isActive: cfg.isActive,
+    };
+  }
+
+  // ---------- distance bands ----------
+
+  /** The bands agreed with the owner on 2026-12-14 - offered as the starting point. */
+  static readonly DEFAULT_ZONES: readonly DeliveryZone[] = [
+    { upToKm: 5, charge: 20, freeAbove: 199 },
+    { upToKm: 12, charge: 40, freeAbove: 349 },
+    { upToKm: 25, charge: 60, freeAbove: 599 },
+  ];
+
+  /** True when delivery is priced by distance band; the per-km fields then do nothing. */
+  readonly chargesByZone = computed(() => (this.formData().zones?.length ?? 0) > 0);
+  readonly savedZones = computed(() =>
+    [...(this.config()?.zones ?? [])].sort((a, b) => a.upToKm - b.upToKm),
+  );
+  readonly zoneError = signal('');
+
+  useZones(): void {
+    this.formData.update((d) => ({
+      ...d,
+      zones: DeliveryChargesManagement.DEFAULT_ZONES.map((z) => ({ ...z })),
+    }));
+  }
+
+  usePerKm(): void {
+    this.zoneError.set('');
+    this.formData.update((d) => ({ ...d, zones: [] }));
+  }
+
+  addZone(): void {
+    const zones = this.formData().zones ?? [];
+    const last = zones[zones.length - 1];
+    this.formData.update((d) => ({
+      ...d,
+      zones: [
+        ...zones,
+        last
+          ? { upToKm: last.upToKm + 5, charge: last.charge + 20, freeAbove: last.freeAbove + 200 }
+          : { upToKm: 5, charge: 20, freeAbove: 199 },
+      ],
+    }));
+  }
+
+  removeZone(index: number): void {
+    this.formData.update((d) => ({ ...d, zones: (d.zones ?? []).filter((_, i) => i !== index) }));
+  }
+
+  updateZone(index: number, field: keyof DeliveryZone, value: number): void {
+    this.formData.update((d) => ({
+      ...d,
+      zones: (d.zones ?? []).map((z, i) => (i === index ? { ...z, [field]: Number(value) } : z)),
+    }));
+  }
+
+  /** Bands must climb: each further out than the last. Null when they are fine. */
+  private zonesProblem(zones: DeliveryZone[]): string | null {
+    let previous = 0;
+    for (const z of zones) {
+      if (!(z.upToKm > previous)) return 'Each band must reach further than the one before it.';
+      if (z.upToKm > 500) return 'A band cannot reach beyond 500 km.';
+      if (!(z.charge >= 0) || z.charge > 1000) return 'A band charge must be between ₹0 and ₹1,000.';
+      if (!(z.freeAbove >= 0)) return 'The free-delivery line cannot be negative.';
+      previous = z.upToKm;
+    }
+    return null;
   }
 
   ngOnInit(): void {
@@ -167,17 +238,10 @@ export class DeliveryChargesManagement implements OnInit {
     this.showMapPicker.set(false);
     const cfg = this.config();
     if (cfg) {
-      this.formData.set({
-        warehouseAddress: cfg.warehouseAddress,
-        warehouseLatitude: cfg.warehouseLatitude,
-        warehouseLongitude: cfg.warehouseLongitude,
-        freeDeliveryUpToKm: cfg.freeDeliveryUpToKm,
-        perKmChargeAfterFree: cfg.perKmChargeAfterFree,
-        maxDeliveryRadiusKm: cfg.maxDeliveryRadiusKm,
-        isActive: cfg.isActive,
-      });
+      this.formData.set(this.formFrom(cfg));
     }
     this.formErrors.set({});
+    this.zoneError.set('');
   }
 
   onWarehouseLocationConfirmed(location: { lat: number; lng: number }): void {
@@ -247,7 +311,9 @@ export class DeliveryChargesManagement implements OnInit {
     }
 
     this.formErrors.set(errors);
-    return Object.keys(errors).length === 0;
+    const zoneProblem = this.zonesProblem(data.zones ?? []);
+    this.zoneError.set(zoneProblem ?? '');
+    return Object.keys(errors).length === 0 && !zoneProblem;
   }
 
   saveConfig(): void {
@@ -281,6 +347,10 @@ export class DeliveryChargesManagement implements OnInit {
   isFreeDelivery(distance: number): boolean {
     const cfg = this.config();
     if (!cfg || !cfg.isActive) return true;
+    if (cfg.zones?.length) {
+      const result = this.deliveryChargesService.calculateDeliveryCharge(distance);
+      return result.isServiceable && result.charge === 0;
+    }
     return distance <= cfg.freeDeliveryUpToKm;
   }
 
@@ -304,6 +374,7 @@ export class DeliveryChargesManagement implements OnInit {
       perKmChargeAfterFree: data.perKmChargeAfterFree ?? 0,
       maxDeliveryRadiusKm: data.maxDeliveryRadiusKm ?? 0,
       isActive: data.isActive ?? true,
+      zones: data.zones ?? [],
     });
     this.testResult.set(result);
   }
@@ -337,6 +408,27 @@ export class DeliveryChargesManagement implements OnInit {
     }
     if (data.isActive !== undefined) {
       sanitized.isActive = data.isActive;
+    }
+    // Sent whenever the form holds them - the API replaces the whole configuration, and a list
+    // left out of the request used to be a list wiped by it.
+    if (data.serviceableAreas !== undefined) {
+      sanitized.serviceableAreas = data.serviceableAreas;
+    }
+    if (data.defaultDeliveryCharge !== undefined) {
+      sanitized.defaultDeliveryCharge = data.defaultDeliveryCharge;
+    }
+    if (data.zones !== undefined) {
+      sanitized.zones = [...data.zones]
+        .map((z) => ({
+          upToKm: Math.round(Number(z.upToKm) * 10) / 10,
+          charge: Math.round(Number(z.charge) * 100) / 100,
+          freeAbove: Math.round(Number(z.freeAbove) * 100) / 100,
+        }))
+        .sort((a, b) => a.upToKm - b.upToKm);
+      // The furthest band's edge is the delivery radius; kept in step so the two never disagree.
+      if (sanitized.zones.length) {
+        sanitized.maxDeliveryRadiusKm = sanitized.zones[sanitized.zones.length - 1].upToKm;
+      }
     }
 
     return sanitized;

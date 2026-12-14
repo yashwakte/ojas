@@ -27,6 +27,7 @@ import {
   isOrderEditable,
   isPaymentFailed,
   paymentIcon,
+  isCashOnDelivery,
   paymentLabel,
   ReturnEligibility,
   ReturnRequestResponse,
@@ -37,6 +38,7 @@ import { WalletService } from '../../services/wallet.service';
 import {
   COUPONS,
   Coupon,
+  FREE_DELIVERY_CART_THRESHOLD,
   calculateCouponDiscount,
   freeDeliveryNudgeFor,
   qualifiesForFreeDelivery,
@@ -159,10 +161,18 @@ export class MyOrders implements OnInit, OnDestroy {
    * editing, before the customer had changed a single thing.
    */
   readonly originalSettledAmount = computed(() =>
-    roundMoney(this.originalAmountPaid() + this.originalGatewayDiscount()),
+    this.editIsCashOnDelivery()
+      ? this.originalTotal()
+      : roundMoney(this.originalAmountPaid() + this.originalGatewayDiscount()),
   );
+
+  /** The order being edited is paid at the door. Nothing has been paid, so an edit changes what
+   * the rider collects rather than asking for a top-up online - the server applies it directly. */
+  readonly editIsCashOnDelivery = signal(false);
   /** The distance-based quote for the pinned location, before the free-delivery rule. */
   editDeliveryQuote = signal(0);
+  /** That address's free-delivery line, from the same quote. */
+  editFreeDeliveryAbove = signal(FREE_DELIVERY_CART_THRESHOLD);
   quotingDelivery = signal(false);
   /** The coupon on the order being edited, re-validated against every change below. */
   editCouponCode = signal<string | null>(null);
@@ -194,7 +204,7 @@ export class MyOrders implements OnInit, OnDestroy {
   /** Re-evaluated on every change, so dropping back under the free-delivery threshold starts
    * showing a delivery charge again instead of stale "Free". */
   readonly editDeliveryCharge = computed(() =>
-    qualifiesForFreeDelivery(this.editItemsTotal()) ? 0 : this.editDeliveryQuote(),
+    qualifiesForFreeDelivery(this.editItemsTotal(), this.editFreeDeliveryAbove()) ? 0 : this.editDeliveryQuote(),
   );
 
   /** What the order will total once saved. */
@@ -210,7 +220,7 @@ export class MyOrders implements OnInit, OnDestroy {
   /** Nudges toward getting free delivery back when an edit has just lost it — and only then. See
    * freeDeliveryNudgeFor: there is nothing to unlock for an address that is already free. */
   readonly editFreeDeliveryNudge = computed(() =>
-    freeDeliveryNudgeFor(this.editItemsTotal(), this.editDeliveryQuote()),
+    freeDeliveryNudgeFor(this.editItemsTotal(), this.editDeliveryQuote(), this.editFreeDeliveryAbove()),
   );
 
   // ===== RETURNS =====
@@ -397,7 +407,7 @@ export class MyOrders implements OnInit, OnDestroy {
    * is fetched from the server (which asks the gateway) rather than inferred from the landing. */
   pendingCashfreeOrderId = signal<string | null>(null);
   cashfreePaymentStatus = signal<
-    'checking' | 'paid' | 'failed' | 'pending' | 'discarded' | null
+    'checking' | 'paid' | 'failed' | 'pending' | 'discarded' | 'placed-cod' | null
   >(null);
 
   /** Order whose unpaid changes are being dropped, so only that card shows a spinner. */
@@ -470,6 +480,11 @@ export class MyOrders implements OnInit, OnDestroy {
     const highlightOrderId = this.route.snapshot.queryParamMap.get('order');
     if (highlightOrderId) {
       this.highlightedOrderId.set(highlightOrderId);
+      // Straight from checkout with a pay-on-delivery order: there is no payment to confirm, so
+      // the page says plainly that the order went through and what happens at the door.
+      if (this.route.snapshot.queryParamMap.get('placed') === 'cod') {
+        this.cashfreePaymentStatus.set('placed-cod');
+      }
       window.history.replaceState({}, '', window.location.pathname);
     }
 
@@ -734,14 +749,15 @@ export class MyOrders implements OnInit, OnDestroy {
     this.editLat = order.latitude;
     this.editLng = order.longitude;
     this.originalTotal.set(order.totalAmount);
+    this.editIsCashOnDelivery.set(isCashOnDelivery(order));
     this.originalAmountPaid.set(order.amountPaid ?? 0);
     this.originalGatewayDiscount.set(order.gatewayDiscount ?? 0);
     this.editCouponCode.set(order.couponCode ?? null);
     this.editDeliveryQuote.set(order.deliveryCharge);
-    // The stored charge is already post-free-delivery, so a cart that was over the threshold has
-    // no distance quote to fall back on. Re-quote up front rather than showing a stale zero if
-    // the edit drops back under it.
-    if (order.deliveryCharge === 0) this.requoteDelivery();
+    // Always re-quoted: the stored charge is already post-free-delivery, and the quote also
+    // carries this address's own free-delivery line, which the edit is priced against - exactly
+    // as the server prices it.
+    this.requoteDelivery();
     this.showEditMap.set(false);
     this.editError.set('');
     this.productService.loadProducts();
@@ -819,6 +835,7 @@ export class MyOrders implements OnInit, OnDestroy {
       .subscribe({
       next: (quote) => {
         this.editDeliveryQuote.set(quote.charge);
+        this.editFreeDeliveryAbove.set(quote.freeDeliveryAbove ?? FREE_DELIVERY_CART_THRESHOLD);
         this.quotingDelivery.set(false);
       },
       error: () => this.quotingDelivery.set(false),
@@ -862,9 +879,10 @@ export class MyOrders implements OnInit, OnDestroy {
           // Item quantities may have changed, shifting stock server-side.
           this.productService.loadProducts();
 
-          // COD is gone, so a higher total is always settled online — and the changes are not
+          // A higher total on an order paid online is settled online — and the changes are not
           // made until it is paid. Saying "order updated" here would be a lie the customer would
-          // catch the moment they backed out of the payment page.
+          // catch the moment they backed out of the payment page. (A pay-on-delivery order never
+          // gets here: its edit is applied straight away and the rider collects the new total.)
           if (result.pendingPayment && result.paymentSessionId) {
             this.showSuccess(
               `Almost there — pay ₹${result.topUpAmount?.toFixed(2)} to confirm your changes.`,

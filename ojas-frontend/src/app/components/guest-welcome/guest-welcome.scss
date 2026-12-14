@@ -154,6 +154,24 @@
   animation: gwSoftIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.56s both;
 }
 
+.gw-offer {
+  position: relative;
+  margin: -12px 0 24px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ojas-ink-bg, rgba(0, 0, 0, 0.04));
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--ojas-text, #2d2d2d);
+  text-wrap: pretty;
+  animation: gwSoftIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.62s both;
+
+  strong {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+}
+
 .gw-actions {
   position: relative;
   display: flex;

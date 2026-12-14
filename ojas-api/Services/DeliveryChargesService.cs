@@ -9,13 +9,24 @@ namespace OjasApi.Services;
 /// <param name="PricedByPincode">True when the charge came from the admin's serviceable-pincode
 /// list rather than from a map pin. The distinction matters because only one of those two is
 /// safe from a browser that lies about where it is.</param>
+/// <param name="FreeDeliveryAbove">The items total at which this delivery becomes free. Comes
+/// with the quote because it depends on where the order is going: a nearby band is waived sooner
+/// than a far one. Every caller decides "free or not" through <see cref="DeliveryQuote.ChargeFor"/>
+/// so the preview, the order and an edit can never disagree about it.</param>
 public record DeliveryQuote(
     double DistanceKm,
     decimal Charge,
     bool IsFree,
     bool IsServiceable,
     double MaxRadiusKm,
-    bool PricedByPincode = false);
+    bool PricedByPincode = false,
+    decimal FreeDeliveryAbove = OrderPricing.FreeDeliveryCartThreshold)
+{
+    /// <summary>What this delivery actually costs on an order whose items come to
+    /// <paramref name="itemsTotal"/> (before any coupon - the threshold a customer is shown is
+    /// measured against what is in their basket).</summary>
+    public decimal ChargeFor(decimal itemsTotal) => itemsTotal >= FreeDeliveryAbove ? 0m : Charge;
+}
 
 public class DeliveryChargesService
 {
@@ -45,9 +56,53 @@ public class DeliveryChargesService
 
         config.Id = existing.Id;
         config.CreatedAt = existing.CreatedAt;
+        // Not sent is not "none": keep the bands. Only an explicit empty list removes them.
+        config.Zones ??= existing.Zones;
         
         await _db.DeliveryCharges.ReplaceOneAsync(c => c.Id == existing.Id, config);
         return config;
+    }
+
+    public const string ZoneDefaultsMigrationId = "delivery-zones-2026-12";
+
+    /// <summary>
+    /// Moves the live shop from ₹/km pricing onto the distance bands agreed on 2026-12-14, once.
+    ///
+    /// One-shot through the migrations ledger for the same reason as the pack-price correction:
+    /// the bands are admin-editable, and re-applying the defaults on every boot would silently
+    /// undo an owner who changed them. A shop priced by pincode is left alone - that is a choice
+    /// made on purpose and the bands would not apply to it anyway. Returns true when it changed
+    /// the live configuration.
+    /// </summary>
+    public async Task<bool> ApplyZoneDefaultsOnceAsync()
+    {
+        if (await _db.AppMigrations.Find(m => m.Id == ZoneDefaultsMigrationId).AnyAsync())
+            return false;
+
+        var config = await GetAsync();
+        var changed = false;
+        if (config != null && !config.ChargesByPincode && !config.ChargesByZone)
+        {
+            var zones = DeliveryZone.Defaults();
+            await _db.DeliveryCharges.UpdateOneAsync(
+                c => c.Id == config.Id,
+                Builders<DeliveryCharges>.Update
+                    .Set(c => c.Zones, zones)
+                    .Set(c => c.MaxDeliveryRadiusKm, zones[^1].UpToKm)
+                    .Set(c => c.UpdatedAt, DateTime.UtcNow));
+            changed = true;
+        }
+
+        // Recorded whether or not anything changed: "considered", not "changed rows". A fresh
+        // install with no config yet gets the bands from the admin screen's own defaults.
+        await _db.AppMigrations.InsertOneAsync(new AppMigration
+        {
+            Id = ZoneDefaultsMigrationId,
+            Note = changed
+                ? "Replaced ₹/km delivery pricing with the 0-5 / 5-12 / 12-25 km bands."
+                : "No per-km configuration to move onto bands.",
+        });
+        return changed;
     }
 
     /// <summary>
@@ -93,6 +148,9 @@ public class DeliveryChargesService
         if (config.ChargesByPincode)
             return QuoteByPincode(config, pincode, latitude, longitude);
 
+        if (config.ChargesByZone)
+            return QuoteByZone(config, latitude, longitude);
+
         var distanceKm = CalculateDistanceKm(config.WarehouseLatitude, config.WarehouseLongitude, latitude, longitude);
         var maxRadiusKm = config.MaxDeliveryRadiusKm;
         var isServiceable = maxRadiusKm <= 0 || distanceKm <= maxRadiusKm;
@@ -136,6 +194,22 @@ public class DeliveryChargesService
             true,
             config.MaxDeliveryRadiusKm,
             true);
+    }
+
+    private static DeliveryQuote QuoteByZone(DeliveryCharges config, double latitude, double longitude)
+    {
+        var distanceKm = CalculateDistanceKm(
+            config.WarehouseLatitude, config.WarehouseLongitude, latitude, longitude);
+
+        var zones = config.Zones!.OrderBy(z => z.UpToKm).ToList();
+        var radius = zones[^1].UpToKm;
+        var zone = zones.FirstOrDefault(z => distanceKm <= z.UpToKm);
+
+        if (zone is null)
+            return new DeliveryQuote(distanceKm, 0, false, false, radius, false, 0m);
+
+        var charge = Math.Round(zone.Charge, 2, MidpointRounding.AwayFromZero);
+        return new DeliveryQuote(distanceKm, charge, charge <= 0, true, radius, false, zone.FreeAbove);
     }
 
     // Haversine formula: great-circle distance between two lat/lng points, in kilometers.

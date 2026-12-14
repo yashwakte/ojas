@@ -165,7 +165,7 @@ public class OrderFlowTests : IDisposable
 
         var items = new List<OrderItemDto> { LineOne(20) }; // 20 x 100 = 2000
         // Same far-away point used above, which would otherwise price delivery at ₹1061.95.
-        var placeRequest = new PlaceOrderRequest("Discount Customer", "9123456789", "123 Main St", 19.0, 73.0, "", items, CouponCode: "SAVE10");
+        var placeRequest = new PlaceOrderRequest("Discount Customer", "9123456789", "123 Main St", 19.0, 73.0, "", items, CouponCode: "SAVE5");
         var placeHttpRequest = new HttpRequestMessage(HttpMethod.Post, "/api/orders") { Content = JsonContent.Create(placeRequest) };
         placeHttpRequest.AttachCsrf(customerCsrf);
 
@@ -175,11 +175,11 @@ public class OrderFlowTests : IDisposable
 
         placedOrder.ShouldNotBeNull();
         placedOrder!.Subtotal.ShouldBe(2000m);
-        placedOrder.CouponCode.ShouldBe("SAVE10");
-        placedOrder.DiscountPercentage.ShouldBe(10m);
-        placedOrder.DiscountAmount.ShouldBe(200m);
+        placedOrder.CouponCode.ShouldBe("SAVE5");
+        placedOrder.DiscountPercentage.ShouldBe(5m);
+        placedOrder.DiscountAmount.ShouldBe(100m);
         placedOrder.DeliveryCharge.ShouldBe(0m);
-        placedOrder.TotalAmount.ShouldBe(1800m);
+        placedOrder.TotalAmount.ShouldBe(1900m);
     }
 
     /// <summary>A coupon code is never trusted for its discount even when it's a real code -

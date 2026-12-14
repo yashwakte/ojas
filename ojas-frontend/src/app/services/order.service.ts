@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
+  OfferEligibility,
   AdminStatusChangeResponse,
   AssignDeliveryPartnerRequest,
   CancelOrderResponse,
@@ -55,6 +56,11 @@ export class OrderService {
 
   placeOrder(request: PlaceOrderRequest): Observable<OrderResponse> {
     return this.http.post<OrderResponse>(this.apiUrl, request);
+  }
+
+  /** Whether the signed-in customer can still use first-order offers (WELCOME10). */
+  getOfferEligibility(): Observable<OfferEligibility> {
+    return this.http.get<OfferEligibility>(`${this.apiUrl}/my/offer-eligibility`);
   }
 
   /** Customer edits their own order; allowed until it is Packed. The response carries the money

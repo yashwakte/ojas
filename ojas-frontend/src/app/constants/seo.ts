@@ -1,5 +1,5 @@
 import { RETURN_WINDOW_DAYS } from './business';
-import { COUPONS, FREE_DELIVERY_CART_THRESHOLD } from './pricing';
+import { COUPONS, MAX_CASH_ON_DELIVERY_TOTAL } from './pricing';
 
 /**
  * How the shop describes itself to search engines and to link previews (WhatsApp, Instagram).
@@ -87,8 +87,14 @@ export const ABOUT_SEO: PageSeo = {
 function offersDescription(): string {
   const coupons = [...COUPONS]
     .sort((a, b) => a.minCartValue - b.minCartValue)
-    .map((c) => `${c.discountPercentage}% off orders over ₹${c.minCartValue.toLocaleString('en-IN')}`);
-  const delivery = `free delivery in Pune on orders over ₹${FREE_DELIVERY_CART_THRESHOLD}`;
+    .map((c) =>
+      c.firstOrderOnly
+        ? `${c.discountPercentage}% off your first order (${c.code})`
+        : `${c.discountPercentage}% off orders over ₹${c.minCartValue.toLocaleString('en-IN')}`,
+    );
+  // Delivery is priced by distance band and the bands are the owner's to change, so this
+  // build-time line names no figure for it rather than one that could go stale.
+  const delivery = `free delivery on bigger orders, and pay on delivery up to ₹${MAX_CASH_ON_DELIVERY_TOTAL.toLocaleString('en-IN')}`;
   return coupons.length
     ? `Ojas coupons: ${coupons.join(' and ')}, plus ${delivery}.`
     : `Ojas offers ${delivery}.`;

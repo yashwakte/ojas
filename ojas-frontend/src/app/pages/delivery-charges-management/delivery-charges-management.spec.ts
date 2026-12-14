@@ -74,6 +74,7 @@ describe('DeliveryChargesManagement', () => {
       maxDeliveryRadiusKm: config.maxDeliveryRadiusKm,
       serviceableAreas: [],
       defaultDeliveryCharge: 0,
+      zones: [],
       isActive: config.isActive,
     });
   });
@@ -317,7 +318,45 @@ describe('DeliveryChargesManagement', () => {
       perKmChargeAfterFree: 25,
       maxDeliveryRadiusKm: config.maxDeliveryRadiusKm,
       isActive: true,
+      zones: [],
     });
+  });
+
+  it('saves distance bands in order, with the radius set to the furthest band', () => {
+    deliveryChargesServiceSpy.updateConfig.and.returnValue(of(config));
+    const { fixture } = create();
+    configSignal.set(config);
+    TestBed.flushEffects();
+    fixture.componentInstance.startEditing();
+    fixture.componentInstance.useZones();
+    fixture.componentInstance.updateZone(0, 'charge', 15);
+
+    fixture.componentInstance.saveConfig();
+
+    expect(deliveryChargesServiceSpy.updateConfig).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        zones: [
+          { upToKm: 5, charge: 15, freeAbove: 199 },
+          { upToKm: 12, charge: 40, freeAbove: 349 },
+          { upToKm: 25, charge: 60, freeAbove: 599 },
+        ],
+        maxDeliveryRadiusKm: 25,
+      }),
+    );
+  });
+
+  it('refuses bands that do not climb', () => {
+    const { fixture } = create();
+    configSignal.set(config);
+    TestBed.flushEffects();
+    fixture.componentInstance.startEditing();
+    fixture.componentInstance.useZones();
+    fixture.componentInstance.updateZone(1, 'upToKm', 3);
+
+    fixture.componentInstance.saveConfig();
+
+    expect(deliveryChargesServiceSpy.updateConfig).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.zoneError()).toContain('further than the one before');
   });
 
   it('formatCoordinate formats to 6 decimal places', () => {

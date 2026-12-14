@@ -25,8 +25,6 @@ public class OrdersController : ControllerBase
     private readonly OrderStatusEmailService _statusEmail;
     private readonly ILogger<OrdersController> _logger;
 
-    // Cash on Delivery was retired - every new order is paid online. Orders already stored with
-    // "COD" still render and can still be marked collected, but none can be created.
     private const string OnlinePaymentMethod = OrderService.OnlinePaymentMethod;
 
     /// <summary>An order whose wallet balance covered the entire total never reaches the gateway.</summary>
@@ -213,8 +211,11 @@ public class OrdersController : ControllerBase
     public async Task<ActionResult<OrderResponse>> PlaceOrder([FromBody] PlaceOrderRequest request)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var cashOnDelivery = string.Equals(
+            request.PaymentMethod, PlaceOrderPaymentMethods.CashOnDelivery, StringComparison.Ordinal);
 
-        if (!_cashfreeService.IsConfigured)
+        // Pay on Delivery never reaches the gateway, so a gateway outage is no reason to refuse it.
+        if (!cashOnDelivery && !_cashfreeService.IsConfigured)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Online payment is temporarily unavailable. Please try again shortly." });
 
         if (request.Items == null || request.Items.Count == 0)
@@ -233,7 +234,9 @@ public class OrdersController : ControllerBase
         if (pricingError != null) return pricingError;
 
         var itemsTotal = items!.Sum(i => i.Price * i.Quantity);
-        var (discountPercentage, discountAmount, appliedCouponCode) = OrderPricing.ApplyCoupon(request.CouponCode, itemsTotal);
+        var isFirstOrder = userId != null && !await _orderService.HasPurchasedBeforeAsync(userId);
+        var (discountPercentage, discountAmount, appliedCouponCode) =
+            OrderPricing.ApplyCoupon(request.CouponCode, itemsTotal, isFirstOrder);
 
         // Delivery charge is always computed server-side from the warehouse config, never trusted from the client.
         // The pincode is read out of the address the customer typed, server-side. Once serviceable
@@ -250,9 +253,9 @@ public class OrdersController : ControllerBase
         if (!quote.IsServiceable)
             return BadRequest(OutOfAreaPayload(quote));
 
-        // A cart above the free-delivery threshold waives the distance-based charge entirely,
-        // independent of the discount tiers above.
-        var deliveryCharge = OrderPricing.QualifiesForFreeDelivery(itemsTotal) ? 0m : quote.Charge;
+        // The quote carries its own free-delivery threshold: a nearby band is waived sooner than a
+        // far one. Measured on the items, independent of the coupon above.
+        var deliveryCharge = quote.ChargeFor(itemsTotal);
         var distanceKm = quote.DistanceKm;
 
         var order = new Order
@@ -273,8 +276,11 @@ public class OrdersController : ControllerBase
             DeliveryCharge = deliveryCharge,
             DeliveryDistanceKm = distanceKm,
             TotalAmount = Math.Round(itemsTotal - discountAmount + deliveryCharge, 2, MidpointRounding.AwayFromZero),
-            PaymentMethod = OnlinePaymentMethod,
+            PaymentMethod = cashOnDelivery ? OrderService.CashOnDeliveryPaymentMethod : OnlinePaymentMethod,
         };
+
+        if (cashOnDelivery)
+            return await PlaceCashOnDeliveryOrderAsync(order, userId);
 
         // Nothing is created and no stock is taken until we know this basket doesn't already have
         // an order waiting to be paid for. Placing the same basket twice is not an unusual thing
@@ -411,6 +417,100 @@ public class OrdersController : ControllerBase
         await RetireReplacedOrderAsync(request.RetryOfOrderId, created.Id!, userId);
 
         return Ok(created.ToPlacedResponse());
+    }
+
+    /// <summary>
+    /// Places a Pay-on-Delivery order. Three limits, all decided here because the checkout only
+    /// mirrors them:
+    /// <list type="bullet">
+    /// <item>a mobile number proved by text code, so the rider is calling a real person;</item>
+    /// <item>a total of at most <see cref="OrderPricing.MaxCashOnDeliveryTotal"/>;</item>
+    /// <item>one open Pay-on-Delivery order per account. The same basket placed again (a double
+    /// press, a rebuilt tab) answers with the order that already exists rather than a refusal.</item>
+    /// </list>
+    /// Wallet credit is not spent on it: it stays for an online order, and the rider collects one
+    /// clear amount at the door.
+    /// </summary>
+    private async Task<ActionResult<OrderResponse>> PlaceCashOnDeliveryOrderAsync(Order order, string? userId)
+    {
+        if (userId == null) return Unauthorized();
+
+        var customer = await _db.Users.Find(u => u.Id == userId).FirstOrDefaultAsync();
+        if (customer?.IsPhoneVerified != true)
+        {
+            return BadRequest(new
+            {
+                message = "Please verify your mobile number to pay on delivery, or pay online.",
+                cashOnDeliveryUnavailable = true,
+            });
+        }
+
+        if (order.TotalAmount > OrderPricing.MaxCashOnDeliveryTotal)
+        {
+            return BadRequest(new
+            {
+                message = $"Pay on delivery is available on orders up to ₹{OrderPricing.MaxCashOnDeliveryTotal:0}. Please pay online for this one.",
+                cashOnDeliveryUnavailable = true,
+            });
+        }
+
+        var open = await _orderService.FindOpenCashOnDeliveryOrderAsync(userId);
+        if (open != null)
+        {
+            if (OrderService.IsSameBasket(open, order))
+                return Ok(open.ToPlacedResponse());
+
+            return BadRequest(new
+            {
+                message = "You already have a pay-on-delivery order on its way. Please pay online for this one, or add these items to that order from My Orders.",
+                cashOnDeliveryUnavailable = true,
+                openOrderId = open.Id,
+            });
+        }
+
+        var stock = await _productService.TryConsumeStockAsync(
+            order.Items.Select(i => (i.ProductId, i.Quantity, i.ProductName)));
+        if (!stock.Success)
+        {
+            return BadRequest(new
+            {
+                message = stock.Available > 0
+                    ? $"Only {stock.Available} left of {stock.ProductName}. Please reduce the quantity."
+                    : $"{stock.ProductName} just went out of stock.",
+                outOfStock = true,
+                productName = stock.ProductName,
+                available = stock.Available,
+            });
+        }
+
+        var created = await _orderService.CreateOrderAsync(order);
+
+        // Two placements can both pass the check above before either inserts (two tabs, a request
+        // sent twice). The later one gives way: its stock goes back and the customer lands on the
+        // order that already existed.
+        var raced = await _orderService.FindOpenCashOnDeliveryOrderAsync(userId, excludeOrderId: created.Id);
+        if (raced != null && raced.CreatedAt <= created.CreatedAt)
+        {
+            _logger.LogWarning(
+                "Pay-on-delivery order {DuplicateOrderId} raced order {KeptOrderId}; standing the later one down.",
+                created.Id, raced.Id);
+            await _productService.RestoreStockAsync(order.Items.Select(i => (i.ProductId, i.Quantity)));
+            await _orderService.RetireDuplicateAsync(created.Id!, raced.Id!);
+            return Ok(raced.ToPlacedResponse());
+        }
+
+        _logger.LogInformation("Pay-on-delivery order {OrderId} placed for ₹{Total}.", created.Id, created.TotalAmount);
+        return Ok(created.ToPlacedResponse());
+    }
+
+    /// <summary>Which offers the signed-in customer can still use. Checkout asks before showing
+    /// the first-order coupon, so it is never offered to someone the server would refuse it to.</summary>
+    [HttpGet("my/offer-eligibility")]
+    public async Task<ActionResult<OfferEligibilityResponse>> GetMyOfferEligibility()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        return Ok(new OfferEligibilityResponse(!await _orderService.HasPurchasedBeforeAsync(userId)));
     }
 
     /// <summary>Retires the failed attempt a retry was placed for. Silent when there was no
@@ -624,15 +724,30 @@ public class OrdersController : ControllerBase
         // coupon whose minimum cart value is no longer met has to fall away, and the customer is
         // told rather than left to spot the total moving on its own.
         var requestedCoupon = string.IsNullOrWhiteSpace(request.CouponCode) ? order.CouponCode : request.CouponCode;
-        var (discountPercentage, discountAmount, appliedCouponCode) = OrderPricing.ApplyCoupon(requestedCoupon, itemsTotal);
+        // "First order" means first apart from this one - the order being edited must not
+        // disqualify its own welcome discount.
+        var isFirstOrder = !await _orderService.HasPurchasedBeforeAsync(userId, excludeOrderId: orderId);
+        var (discountPercentage, discountAmount, appliedCouponCode) =
+            OrderPricing.ApplyCoupon(requestedCoupon, itemsTotal, isFirstOrder);
         var removedCouponCode = !string.IsNullOrWhiteSpace(requestedCoupon) && appliedCouponCode == null
             ? requestedCoupon
             : null;
 
         // Re-evaluated against the new subtotal, so an edit that drops the cart back under the
         // free-delivery threshold starts being charged for delivery again.
-        var deliveryCharge = OrderPricing.QualifiesForFreeDelivery(itemsTotal) ? 0m : quote.Charge;
+        var deliveryCharge = quote.ChargeFor(itemsTotal);
         var newTotal = Math.Round(itemsTotal - discountAmount + deliveryCharge, 2, MidpointRounding.AwayFromZero);
+
+        // The same ceiling as placing one: an edit must not walk a Pay-on-Delivery order past what
+        // we will collect at the door.
+        if (OrderService.IsCashOnDelivery(order) && newTotal > OrderPricing.MaxCashOnDeliveryTotal)
+        {
+            return BadRequest(new
+            {
+                message = $"Pay-on-delivery orders can be up to ₹{OrderPricing.MaxCashOnDeliveryTotal:0}. Remove something, or place the extra items as a separate order paid online.",
+                cashOnDeliveryUnavailable = true,
+            });
+        }
         // Settled, not received. A customer who used an offer on Cashfree's own payment page was
         // charged less than the order was raised for and owes nothing further on it - measuring
         // the edit against the money that actually arrived demanded the discount back from them,
@@ -856,6 +971,10 @@ public class OrdersController : ControllerBase
 
         if (order.ReplacedByOrderId != null)
             return BadRequest(new { message = "This attempt was replaced by a newer order. Please pay for that one instead." });
+
+        // Settled at the door. Raising a gateway payment for it would let the customer pay twice.
+        if (OrderService.IsCashOnDelivery(order))
+            return BadRequest(new { message = "This order is paid on delivery - our rider collects the payment at your door." });
 
         // A pending edit has its own gateway order for its own amount, and its own Pay button.
         // Raising a second payment for the order's balance alongside it is how a customer ends up
