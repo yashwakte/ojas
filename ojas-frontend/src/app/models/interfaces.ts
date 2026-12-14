@@ -480,9 +480,25 @@ export interface OrderResponse {
    * the page never does returns arithmetic of its own. */
   deliveredAt?: string | null;
   returnWindowEndsAt?: string | null;
+  /** Pay on delivery: how the customer paid at the door, once the rider or an admin has recorded
+   * it. Absent until then. */
+  cashCollectedVia?: CollectionMethod | null;
+  /** The share of `amountRefunded` paid back outside the gateway — UPI to the customer's own ID,
+   * or cash handed over at a return pickup. Only ever on a Pay-on-delivery order. */
+  refundedByHand?: number;
 }
 
+/** How a Pay-on-delivery customer paid the rider. */
+export type CollectionMethod = 'upi' | 'cash';
+
 // ===== RETURNS =====
+
+/**
+ * Where a return's refund goes. The two cancellation destinations, plus the two a Pay-on-delivery
+ * order offers in place of "source" — that money never went through the gateway, so it goes back
+ * the way it came: to the customer's UPI ID, or in cash at the pickup.
+ */
+export type ReturnRefundDestination = RefundDestination | 'upi' | 'cash';
 
 /** Where a return has got to. The customer sees these as a timeline, not a single word. */
 export type ReturnStatus =
@@ -530,6 +546,9 @@ export interface ReturnEligibility {
   windowDays: number;
   refundable: number;
   items: ReturnableItem[];
+  /** The destinations this order allows, in the order to offer them. Decided by the API from how
+   * the order was paid; absent from an API older than Pay-on-delivery returns. */
+  refundOptions?: ReturnRefundDestination[] | null;
 }
 
 export interface ReturnRequestItem {
@@ -556,11 +575,15 @@ export interface ReturnRequestResponse {
   reason: ReturnReason;
   comment?: string | null;
   status: ReturnStatus;
-  refundDestination: RefundDestination;
+  refundDestination: ReturnRefundDestination;
   refundAmount: number;
   refundedToWallet: number;
   refundedToSource: number;
   refundQueued: number;
+  /** Paid back outside the gateway, by UPI or in cash. */
+  refundedByHand?: number;
+  /** The customer's UPI ID, for a "upi" refund. */
+  upiId?: string | null;
   events: ReturnRequestEvent[];
   createdAt: string;
   updatedAt?: string | null;
@@ -575,7 +598,8 @@ export interface CreateReturnRequest {
   items: { productId: string; quantity: number }[];
   reason: ReturnReason;
   comment?: string | null;
-  refundDestination: RefundDestination;
+  refundDestination: ReturnRefundDestination;
+  upiId?: string | null;
 }
 
 export interface UpdateReturnStatusRequest {
@@ -589,6 +613,7 @@ export interface ReturnSettlementResponse {
   refundedToSource: number;
   refundQueued: number;
   refundError?: string | null;
+  refundedByHand?: number;
 }
 
 /** The reasons, in the order they are offered. Damage and a wrong item come first because they
@@ -642,7 +667,8 @@ export function isReturnLive(request: ReturnRequestResponse): boolean {
 /** One destination the money went back to. There is a line per destination because a single
  * cancellation routinely uses two of them at once. */
 export interface RefundLine {
-  destination: 'wallet' | 'source';
+  /** "upi" and "cash" are a Pay-on-delivery refund we paid back by hand. */
+  destination: 'wallet' | 'source' | 'upi' | 'cash' | 'byhand';
   amount: number;
   /** What the customer should expect, which differs by destination: wallet credit is there now,
    * a card refund is not. */
@@ -778,7 +804,10 @@ const PAYMENT_INSTRUMENT_SHORT: Record<string, string> = {
  * the gateway hasn't told us the instrument (or for a legacy COD order, which has none). */
 export function paymentLabel(order: OrderResponse): string {
   if (order.paymentMethod === 'COD') {
-    return order.paymentStatus === 'Collected' ? 'Payment Collected' : 'Pay on Delivery';
+    if (order.paymentStatus !== 'Collected') return 'Pay on Delivery';
+    if (order.cashCollectedVia === 'upi') return 'Paid on delivery · UPI';
+    if (order.cashCollectedVia === 'cash') return 'Paid on delivery · cash';
+    return 'Paid on delivery';
   }
 
   if (order.paymentMethod === 'Wallet') {

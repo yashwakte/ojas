@@ -297,6 +297,10 @@ const refunds: LegalDocument = {
         'Anything paid from your Ojas wallet always returns to your Ojas wallet, immediately.',
         'Anything paid by card, UPI or net banking can be refunded either to your Ojas wallet, ' +
           'which is immediate, or back to the original payment method.',
+        'Anything paid on delivery goes back the way you paid it: if you paid the delivery ' +
+          'partner by UPI, we send the refund to the UPI ID you give us; if you paid in cash, we ' +
+          'hand the cash back when we collect the pack. Either way you can choose your Ojas wallet ' +
+          'instead.',
         'A discount applied by the payment provider at checkout is not money we received, so it ' +
           'cannot be refunded as wallet credit. Only what was actually charged is refunded.',
       ],
@@ -309,6 +313,9 @@ const refunds: LegalDocument = {
         'Refunds to the original payment method are approved by us and then processed through ' +
           'Cashfree Payments. Once we release it, your bank or card issuer typically takes 5–7 ' +
           'working days to show the money in your account. That last part is outside our control.',
+        'A UPI refund for an order paid on delivery is sent once the pack is back with us and ' +
+          'checked, normally the same day, and we show its UPI reference on the order. A cash ' +
+          'refund is handed to you at the pickup itself.',
         'Every refund we make is recorded against the order, so you can always see on the order ' +
           'itself what was returned and where it went.',
       ],

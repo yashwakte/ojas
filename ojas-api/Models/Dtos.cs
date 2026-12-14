@@ -357,7 +357,13 @@ public record OrderResponse(
 	/// without doing policy arithmetic of its own; the API enforces the same window regardless of
 	/// what the page decides to show.</summary>
 	DateTime? DeliveredAt = null,
-	DateTime? ReturnWindowEndsAt = null);
+	DateTime? ReturnWindowEndsAt = null,
+	/// <summary>Pay on delivery: how the customer paid at the door ("upi" or "cash"), null until
+	/// it is recorded.</summary>
+	string? CashCollectedVia = null,
+	/// <summary>The share of AmountRefunded an admin paid back outside the gateway - UPI to the
+	/// customer's own ID, or cash at a return pickup.</summary>
+	decimal RefundedByHand = 0);
 
 /// <summary>An edit the customer priced but hasn't paid the difference for yet. The order's own
 /// fields above still describe what was actually bought and paid for — this is only a proposal,
@@ -401,9 +407,25 @@ public static class RefundDestinations
 	public const string Wallet = "wallet";
 	public const string Source = "source";
 
+	/// <summary>Pay-on-delivery returns only: the admin sends the refund to the UPI ID the customer
+	/// gave, from the shop's own UPI app. For a customer who paid the rider by UPI.</summary>
+	public const string Upi = "upi";
+
+	/// <summary>Pay-on-delivery returns only: the refund is handed over in cash when the pack is
+	/// picked up. For a customer who paid the rider in cash.</summary>
+	public const string Cash = "cash";
+
 	public static bool IsValid(string value) =>
 		value is Wallet or Source;
+
+	/// <summary>Refunds an admin pays outside the gateway, and confirms by hand.</summary>
+	public static bool IsByHand(string value) =>
+		value is Upi or Cash;
 }
+
+/// <summary>How the door payment was made: "upi" or "cash". Optional from the rider's screen so a
+/// page still on the old build keeps working; required from the admin's.</summary>
+public record MarkPaymentCollectedRequest(string? Via = null);
 
 /// <summary>What actually happened to the customer's money when they cancelled, so the UI can
 /// say so rather than guessing.
@@ -600,7 +622,11 @@ public record ReturnEligibilityResponse(
 	DateTime? WindowEndsAt,
 	int WindowDays,
 	decimal Refundable,
-	List<ReturnableItemDto> Items);
+	List<ReturnableItemDto> Items,
+	/// <summary>Where this order's refund may go, in the order to offer them: always "wallet", then
+	/// "source" for an order paid online, or for Pay on delivery the way the customer paid at the
+	/// door - "upi" or "cash" (both, when the rider did not record which).</summary>
+	List<string>? RefundOptions = null);
 
 public record ReturnRequestItemDto(
 	string ProductId,
@@ -632,7 +658,12 @@ public record ReturnRequestResponse(
 	/// a handler is ever pointed at the wrong list.</summary>
 	string? CustomerName = null,
 	string? CustomerPhone = null,
-	string? PickupAddress = null);
+	string? PickupAddress = null,
+	/// <summary>Paid back outside the gateway - UPI or cash, on a Pay-on-delivery order.</summary>
+	decimal RefundedByHand = 0,
+	/// <summary>The customer's own UPI ID, for a "upi" refund. Theirs to see, and the admin's to
+	/// pay to.</summary>
+	string? UpiId = null);
 
 /// <summary>One line of a return request as the browser sends it: a product and how many. The
 /// money is never sent - it is derived from the order, server-side, or a customer could name
@@ -646,7 +677,9 @@ public record CreateReturnRequest(
 	[Required, MinLength(1)] List<ReturnItemRequest> Items,
 	[Required] string Reason,
 	[MaxLength(500)] string? Comment = null,
-	string RefundDestination = RefundDestinations.Wallet);
+	string RefundDestination = RefundDestinations.Wallet,
+	/// <summary>Where a "upi" refund goes. Required for that destination, ignored otherwise.</summary>
+	[MaxLength(100)] string? UpiId = null);
 
 /// <summary>An admin moving a return along. <c>Status</c> is the step being taken; <c>Note</c> is
 /// shown to the customer verbatim and is required when rejecting - "no" without a reason is the
@@ -662,7 +695,8 @@ public record ReturnSettlementResponse(
 	decimal WalletCredited,
 	decimal RefundedToSource,
 	decimal RefundQueued,
-	string? RefundError = null);
+	string? RefundError = null,
+	decimal RefundedByHand = 0);
 
 // ===== PRODUCT REVIEWS =====
 

@@ -359,3 +359,86 @@
     width: 100%;
   }
 }
+
+// ===== PAY-ON-DELIVERY REFUNDS =====
+// Paid by the admin from the shop's own UPI app, or in cash at the pickup, so the card has to
+// carry what to pay and where.
+.row-upi {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px 22px;
+
+  code {
+    padding: 3px 8px;
+    border-radius: 8px;
+    background: var(--ojas-orange-bg, #fff8f6);
+    border: 1px solid rgba(242, 90, 26, 0.25);
+    font-size: 0.8rem;
+    color: var(--ojas-text, #2d2d2d);
+    word-break: break-all;
+  }
+}
+
+.row-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--ojas-border, #e7e2dc);
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ojas-text, #2d2d2d);
+  cursor: pointer;
+
+  mat-icon {
+    font-size: 0.95rem;
+    width: 0.95rem;
+    height: 0.95rem;
+  }
+
+  &:hover {
+    border-color: var(--ojas-orange, #f25a1a);
+  }
+}
+
+.row-hint {
+  margin: 10px 0 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #fff8e6;
+  border: 1px solid #f3dca2;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #6b4e00;
+}
+
+.row-reference {
+  display: block;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ojas-text, #2d2d2d);
+
+  input {
+    width: 100%;
+    max-width: 320px;
+    display: block;
+    margin-top: 6px;
+    padding: 9px 11px;
+    border: 1px solid var(--ojas-border, #e7e2dc);
+    border-radius: 10px;
+    font: inherit;
+    font-size: 16px;
+
+    &:focus {
+      outline: none;
+      border-color: var(--ojas-orange, #f25a1a);
+    }
+  }
+}

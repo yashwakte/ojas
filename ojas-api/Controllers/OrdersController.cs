@@ -1169,6 +1169,17 @@ public class OrdersController : ControllerBase
 
         if (normalizedStatus == "Cancelled")
         {
+            // Money already taken at the door cannot go back through the gateway it never went
+            // through, and cancelling would leave it owed with no way to pay it. Once the
+            // customer has paid, the goods are theirs; a return is the way back.
+            if (OrderService.IsCashOnDelivery(order) && order.CashCollected > 0)
+            {
+                return BadRequest(new
+                {
+                    message = "The customer has already paid for this order at the door. Mark it delivered, and use a return if they are sending it back.",
+                });
+            }
+
             // The cancellation itself is what claims the right to hand everything back, so a
             // double-click can't restore the stock or refund the money twice.
             var outcome = await _cancellation.CancelAsync(
@@ -1321,7 +1332,8 @@ public class OrdersController : ControllerBase
     /// to admins rather than being implied by delivery status alone.</summary>
     [HttpPatch("delivery/{orderId}/payment-collected")]
     [Authorize(Roles = UserRoles.Delivery)]
-    public async Task<IActionResult> MarkPaymentCollected(string orderId)
+    public async Task<IActionResult> MarkPaymentCollected(
+        string orderId, [FromBody] MarkPaymentCollectedRequest? request = null)
     {
         var deliveryPartnerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (deliveryPartnerId == null) return Unauthorized();
@@ -1339,17 +1351,51 @@ public class OrdersController : ControllerBase
         if (string.Equals(order.PaymentStatus, "Collected", StringComparison.OrdinalIgnoreCase))
             return NoContent();
 
-        // Only a legacy COD order has cash to collect at the door. Allowing this on an order paid
+        // Only a Pay-on-Delivery order has cash to collect at the door. Allowing this on an order paid
         // online would overwrite a real "Paid" (or "Failed") state with "Collected" and lose what
         // actually happened to the money - the UI hides the button, but the endpoint is the
         // authority on that, not the button.
         if (!string.Equals(order.PaymentMethod, "COD", StringComparison.OrdinalIgnoreCase))
             return BadRequest(new { message = "This order was paid online - there is no cash to collect." });
 
-        var updated = await _orderService.MarkPaymentCollectedAsync(orderId);
+        var updated = await _orderService.MarkPaymentCollectedAsync(orderId, request?.Via);
         if (!updated)
             return NotFound(new { message = "Order not found." });
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// The same record as the rider's, for an owner who delivers an order themselves or whose
+    /// rider forgot to tap it. Without it a delivered Pay-on-delivery order would hold no money as
+    /// far as the books are concerned, and the customer could never be refunded on a return.
+    /// </summary>
+    [HttpPatch("admin/{orderId}/payment-collected")]
+    [Authorize(Roles = UserRoles.Admin)]
+    public async Task<ActionResult<OrderResponse>> MarkPaymentCollectedAsAdmin(
+        string orderId, [FromBody] MarkPaymentCollectedRequest request)
+    {
+        var via = CollectionMethods.Normalize(request.Via);
+        if (via == null)
+            return BadRequest(new { message = "Say whether the customer paid by UPI or in cash." });
+
+        var order = await _orderService.GetOrderByIdAsync(orderId);
+        if (order == null)
+            return NotFound(new { message = "Order not found." });
+
+        if (!OrderService.IsCashOnDelivery(order))
+            return BadRequest(new { message = "This order was paid online - there is no cash to collect." });
+
+        if (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "This order was cancelled, so nothing was collected." });
+
+        await _orderService.MarkPaymentCollectedAsync(orderId, via);
+
+        _logger.LogInformation(
+            "Admin {AdminId} recorded the door payment on order {OrderId} ({Via}).",
+            User.FindFirstValue(ClaimTypes.NameIdentifier), orderId, via);
+
+        var refreshed = await _orderService.GetOrderByIdAsync(orderId);
+        return Ok(refreshed!.ToAdminResponse());
     }
 }

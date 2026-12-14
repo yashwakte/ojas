@@ -91,7 +91,9 @@ public static class OrderMapping
             // constant the API enforces - never from the page's own idea of three days.
             order.DeliveredAt == null && !string.Equals(order.Status, "Delivered", StringComparison.OrdinalIgnoreCase)
                 ? null
-                : ReturnPolicy.WindowEndsAt(order.ReturnWindowStartsAt));
+                : ReturnPolicy.WindowEndsAt(order.ReturnWindowStartsAt),
+            order.CashCollectedVia,
+            order.RefundedByHand);
 
     public static PendingAmendmentDto? ToResponse(this OrderAmendment? amendment) =>
         amendment == null

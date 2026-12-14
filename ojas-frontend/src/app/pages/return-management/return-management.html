@@ -105,16 +105,27 @@
               </p>
               <p class="row-address">{{ request.pickupAddress }}</p>
               <p class="row-destination">
-                <mat-icon>
-                  {{
-                    request.refundDestination === 'wallet'
-                      ? 'account_balance_wallet'
-                      : 'credit_card'
-                  }}
-                </mat-icon>
-                Refund to
-                {{ request.refundDestination === 'wallet' ? 'Ojas wallet' : 'original payment method' }}
+                <mat-icon>{{ destinationIcon(request) }}</mat-icon>
+                Refund to {{ destinationLabel(request) }}
               </p>
+              @if (request.refundDestination === 'upi' && request.upiId) {
+                <p class="row-upi">
+                  <code>{{ request.upiId }}</code>
+                  <button type="button" class="row-copy" (click)="copyUpiId(request)">
+                    <mat-icon>content_copy</mat-icon>
+                    Copy
+                  </button>
+                </p>
+              }
+              @if (
+                request.refundDestination === 'cash' &&
+                (request.status === 'Requested' || request.status === 'Approved')
+              ) {
+                <p class="row-hint">
+                  Take ₹{{ request.refundAmount | number: '1.2-2' }} in cash to hand back when you
+                  collect the pack.
+                </p>
+              }
               <a class="row-order-link" [href]="'/my-orders?order=' + request.orderId">
                 Order {{ request.orderId.slice(-6).toUpperCase() }}
               </a>
@@ -130,6 +141,13 @@
                 }
                 @if (request.refundedToSource > 0) {
                   ₹{{ request.refundedToSource | number: '1.2-2' }} sent to their payment method.
+                }
+                @if ((request.refundedByHand ?? 0) > 0) {
+                  @if (request.refundDestination === 'upi') {
+                    ₹{{ request.refundedByHand | number: '1.2-2' }} sent by UPI to {{ request.upiId }}.
+                  } @else {
+                    ₹{{ request.refundedByHand | number: '1.2-2' }} handed back in cash.
+                  }
                 }
                 @if (request.refundQueued > 0) {
                   <strong>
@@ -178,6 +196,25 @@
               </div>
             </div>
           } @else if (nextAction(request); as action) {
+            @if (request.status === 'PickedUp' && request.refundDestination === 'upi') {
+              <!-- The system cannot send this one: the admin pays it from the shop's UPI app,
+                   then confirms here. The reference is optional but lets the customer find it. -->
+              <p class="row-hint">
+                Send ₹{{ request.refundAmount | number: '1.2-2' }} to {{ request.upiId }} from the
+                shop's UPI app, then confirm below.
+              </p>
+              <label class="row-reference">
+                UPI reference (optional, the customer sees it)
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="40"
+                  placeholder="e.g. 412345678901"
+                  [ngModel]="upiReference()[request.id]"
+                  (ngModelChange)="setUpiReference(request.id, $event)"
+                />
+              </label>
+            }
             <div class="row-actions">
               <button
                 mat-flat-button

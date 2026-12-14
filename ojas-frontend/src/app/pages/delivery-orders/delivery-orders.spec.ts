@@ -97,9 +97,9 @@ describe('DeliveryOrders', () => {
     orderServiceSpy.markPaymentCollected.and.returnValue(of(undefined));
     const fixture = create();
 
-    fixture.componentInstance.markPaymentCollected('o1');
+    fixture.componentInstance.markPaymentCollected('o1', 'cash');
 
-    expect(orderServiceSpy.markPaymentCollected).toHaveBeenCalledWith('o1');
+    expect(orderServiceSpy.markPaymentCollected).toHaveBeenCalledWith('o1', 'cash');
     expect(fixture.componentInstance.orders()[0].paymentStatus).toBe('Collected');
     expect(fixture.componentInstance.busyPaymentOrderId()).toBeNull();
   });
@@ -109,7 +109,7 @@ describe('DeliveryOrders', () => {
     orderServiceSpy.markPaymentCollected.and.returnValue(throwError(() => new Error('fail')));
     const fixture = create();
 
-    fixture.componentInstance.markPaymentCollected('o1');
+    fixture.componentInstance.markPaymentCollected('o1', 'cash');
 
     expect(fixture.componentInstance.error()).toBe('Could not mark payment as collected.');
     expect(fixture.componentInstance.busyPaymentOrderId()).toBeNull();
@@ -168,14 +168,32 @@ describe('DeliveryOrders', () => {
 
     // Marking this "Collected" would overwrite a real Paid state and lose what happened.
     expect(fixture.componentInstance.isCashOnDelivery(onlinePaidOrder)).toBeFalse();
-    expect(fixture.nativeElement.textContent).not.toContain('Mark Payment Collected');
+    expect(fixture.nativeElement.textContent).not.toContain('Paid by UPI');
+    expect(fixture.nativeElement.textContent).not.toContain('Paid in cash');
   });
 
-  it('still offers cash collection on a legacy COD order', () => {
+  it('asks how a Pay-on-delivery order was paid, and records the answer', () => {
     orderServiceSpy.getDeliveryOrders.and.returnValue(of([order]));
+    orderServiceSpy.markPaymentCollected.and.returnValue(of(undefined));
     const fixture = create();
 
     expect(fixture.componentInstance.isCashOnDelivery(order)).toBeTrue();
-    expect(fixture.nativeElement.textContent).toContain('Mark Payment Collected');
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll('.collect-btn') as NodeListOf<HTMLButtonElement>,
+    );
+    expect(buttons.map((b) => b.textContent!.trim())).toEqual([
+      'qr_code_2 Paid by UPI',
+      'payments Paid in cash',
+    ]);
+
+    buttons[0].click();
+    fixture.detectChanges();
+
+    // How they paid decides how a return is refunded, so it goes to the API with the record.
+    expect(orderServiceSpy.markPaymentCollected).toHaveBeenCalledWith(order.id, 'upi');
+    const updated = fixture.componentInstance.orders().find((o: { id: string }) => o.id === order.id)!;
+    expect(updated.paymentStatus).toBe('Collected');
+    expect(updated.cashCollectedVia).toBe('upi');
+    expect(fixture.nativeElement.querySelector('.collect-btn')).toBeNull();
   });
 });

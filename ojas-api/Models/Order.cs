@@ -254,8 +254,8 @@ public class Order
     [BsonElement("status")]
     public string Status { get; set; } = "Pending";
 
-    /// <summary>"Cashfree" for every new order - COD was retired. Older orders still carry
-    /// "COD" and must keep rendering, which is why this stays a free-form field.</summary>
+    /// <summary>"Cashfree" for an order paid online, "COD" for Pay on delivery (retired in 2026
+    /// and brought back on 2026-12-14), "Wallet" when credit covered the whole total.</summary>
     [BsonElement("paymentMethod")]
     public string PaymentMethod { get; set; } = "Cashfree";
 
@@ -266,6 +266,28 @@ public class Order
     /// "credit_card", "net_banking", "wallet" and so on. Null until a payment succeeds.</summary>
     [BsonElement("paymentInstrument")]
     public string? PaymentInstrument { get; set; }
+
+    /// <summary>
+    /// What a Pay-on-delivery customer actually handed over at the door, recorded when the rider
+    /// (or an admin) marks the payment collected. Zero until then, and always zero on an order paid
+    /// online.
+    ///
+    /// It counts towards <see cref="AmountPaid"/> exactly as a gateway payment does, which is what
+    /// lets a delivered COD order be returned: before this existed the order looked as though it
+    /// held no money at all, so there was nothing a return could give back.
+    /// </summary>
+    [BsonElement("cashCollected")]
+    public decimal CashCollected { get; set; }
+
+    /// <summary>How the door payment was made - <see cref="CollectionMethods.Upi"/> or
+    /// <see cref="CollectionMethods.Cash"/>. A return's refund goes back the same way, so this is
+    /// the field that decides whether we ask the customer for a UPI ID or hand cash back at
+    /// pickup. Null on orders collected before it was recorded.</summary>
+    [BsonElement("cashCollectedVia")]
+    public string? CashCollectedVia { get; set; }
+
+    [BsonElement("cashCollectedAt")]
+    public DateTime? CashCollectedAt { get; set; }
 
     /// <summary>Set on a failed order when the customer retried it, naming the order placed in
     /// its stead. The customer's own list hides it from then on: they care about the live attempt,
@@ -373,6 +395,13 @@ public class Order
     [BsonElement("amountRefunded")]
     public decimal AmountRefunded { get; set; }
 
+    /// <summary>The share of <see cref="AmountRefunded"/> an admin paid back outside the gateway:
+    /// a UPI transfer to the customer's own UPI ID, or cash handed over when a return was picked
+    /// up. Only Pay-on-delivery money goes this way - there is no gateway payment to reverse.
+    /// Counted separately so it is never mistaken for wallet credit.</summary>
+    [BsonElement("refundedByHand")]
+    public decimal RefundedByHand { get; set; }
+
     /// <summary>
     /// How much of <see cref="AmountRefunded"/> went back to the original payment method.
     ///
@@ -392,7 +421,7 @@ public class Order
     /// say that. The customer has to be told which money went where, or "₹220 refunded" leaves
     /// them looking for ₹220 on a card statement that will only ever show ₹20.</summary>
     public decimal RefundedToWallet =>
-        Math.Round(AmountRefunded - RefundedToSource, 2, MidpointRounding.AwayFromZero);
+        Math.Round(AmountRefunded - RefundedToSource - RefundedByHand, 2, MidpointRounding.AwayFromZero);
 
     /// <summary>What this order currently holds: wallet credit spent, plus every captured
     /// gateway payment, minus everything handed back. Derived from the records above rather than
@@ -404,7 +433,7 @@ public class Order
     /// <summary>The single place the paid figure is worked out, so it can't drift.</summary>
     public decimal RecomputeAmountPaid() =>
         AmountPaid = Math.Round(
-            WalletAmountApplied + Payments.Sum(p => p.Amount) - AmountRefunded,
+            WalletAmountApplied + Payments.Sum(p => p.Amount) + CashCollected - AmountRefunded,
             2,
             MidpointRounding.AwayFromZero);
 
@@ -469,4 +498,19 @@ public class Order
     /// is generous to the customer rather than the other way round.
     /// </summary>
     public DateTime ReturnWindowStartsAt => DeliveredAt ?? UpdatedAt ?? CreatedAt;
+}
+
+/// <summary>How a Pay-on-delivery customer paid at the door.</summary>
+public static class CollectionMethods
+{
+    public const string Upi = "upi";
+    public const string Cash = "cash";
+
+    public static string? Normalize(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            Upi => Upi,
+            Cash => Cash,
+            _ => null,
+        };
 }

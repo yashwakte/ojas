@@ -3,6 +3,7 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import {
+  CollectionMethod,
   OrderResponse,
   isCashOnDelivery,
   isPaymentOutstanding,
@@ -64,16 +65,22 @@ export class DeliveryOrders implements OnInit {
     });
   }
 
-  markPaymentCollected(orderId: string): void {
+  /** Records the door payment and how it was made - which decides how a return is refunded. */
+  markPaymentCollected(orderId: string, via: CollectionMethod): void {
     this.error.set('');
     this.busyPaymentOrderId.set(orderId);
 
-    this.orderService.markPaymentCollected(orderId).subscribe({
+    this.orderService.markPaymentCollected(orderId, via).subscribe({
       next: () => {
         this.orders.update((orders) =>
           orders.map((order) =>
             order.id === orderId
-              ? { ...order, paymentStatus: 'Collected', updatedAt: new Date().toISOString() }
+              ? {
+                  ...order,
+                  paymentStatus: 'Collected',
+                  cashCollectedVia: via,
+                  updatedAt: new Date().toISOString(),
+                }
               : order,
           ),
         );

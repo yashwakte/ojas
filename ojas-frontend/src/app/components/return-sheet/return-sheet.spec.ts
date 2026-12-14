@@ -175,9 +175,79 @@ describe('ReturnSheet', () => {
       reason: 'Damaged',
       comment: null,
       refundDestination: 'source',
+      upiId: null,
     });
     // The refund is derived server-side from the order. A request that named its own amount
     // would be a self-service withdrawal.
     expect(Object.keys(draft)).not.toContain('refundAmount');
+  });
+
+  function optionTitles(): string[] {
+    return Array.from(
+      fixture.nativeElement.querySelectorAll('.rs-destination strong') as NodeListOf<HTMLElement>,
+    ).map((el) => el.textContent!.trim());
+  }
+
+  function pickAndReason() {
+    const [first] = component.returnable();
+    component.toggle(first);
+    component.chooseReason('Damaged');
+  }
+
+  it('offers what the API allows: a UPI-paid Pay-on-delivery order gets the wallet or UPI', () => {
+    create({ refundOptions: ['wallet', 'upi'] });
+
+    expect(optionTitles()).toEqual(['Ojas wallet', 'To your UPI ID']);
+  });
+
+  it('a cash-paid Pay-on-delivery order gets the wallet or cash at pickup, never the card', () => {
+    create({ refundOptions: ['wallet', 'cash'] });
+
+    expect(optionTitles()).toEqual(['Ojas wallet', 'Cash, at the pickup']);
+    expect(optionTitles()).not.toContain('Back to how you paid');
+  });
+
+  it('falls back to wallet and card when the API does not say', () => {
+    create();
+
+    expect(optionTitles()).toEqual(['Ojas wallet', 'Back to how you paid']);
+  });
+
+  it('will not send a UPI refund until the UPI ID looks real, then sends it tidied', () => {
+    create({ refundOptions: ['wallet', 'upi'] });
+    pickAndReason();
+    component.chooseDestination('upi');
+    fixture.detectChanges();
+
+    const input = fixture.nativeElement.querySelector('.rs-upi input') as HTMLInputElement;
+    expect(input).withContext('the UPI field appears once UPI is chosen').not.toBeNull();
+    expect(component.canSubmit()).toBeFalse();
+
+    for (const bad of ['9123456789', 'someone@example.com', 'two words@okaxis']) {
+      component.upiId.set(bad);
+      expect(component.canSubmit()).withContext(bad).toBeFalse();
+    }
+
+    component.upiId.set('  Door.Payer@OKAXIS ');
+    expect(component.canSubmit()).toBeTrue();
+
+    let draft: any = null;
+    component.confirmed.subscribe((d: unknown) => (draft = d));
+    component.submit();
+    expect(draft.refundDestination).toBe('upi');
+    expect(draft.upiId).toBe('door.payer@okaxis');
+  });
+
+  it('sends no UPI ID for any other destination', () => {
+    create({ refundOptions: ['wallet', 'cash'] });
+    pickAndReason();
+    component.upiId.set('left@over');
+    component.chooseDestination('cash');
+
+    let draft: any = null;
+    component.confirmed.subscribe((d: unknown) => (draft = d));
+    component.submit();
+    expect(draft.refundDestination).toBe('cash');
+    expect(draft.upiId).toBeNull();
   });
 });

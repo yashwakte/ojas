@@ -258,7 +258,10 @@ export class MyOrders implements OnInit, OnDestroy {
    */
   canOfferReturn(order: OrderResponse): boolean {
     if (order.status.toLowerCase() !== 'delivered') return false;
-    if (order.amountPaid <= 0) return false;
+    // A Pay-on-delivery order is offered the button even before the door payment is recorded:
+    // the customer did pay, and if the rider forgot to tap it the server's answer says to call us,
+    // which beats a button that simply is not there.
+    if (order.amountPaid <= 0 && !isCashOnDelivery(order)) return false;
 
     const closes = order.returnWindowEndsAt;
     if (!closes) return true; // Delivered before the stamp existed; let the server decide.
@@ -357,14 +360,19 @@ export class MyOrders implements OnInit, OnDestroy {
         reason: draft.reason,
         comment: draft.comment,
         refundDestination: draft.refundDestination,
+        upiId: draft.upiId,
       })
       .subscribe({
         next: () => {
           this.submittingReturn.set(false);
           this.closeReturnSheet();
-          this.snackBar.open('Return requested. We will call to arrange the pickup.', 'Close', {
-            duration: 5000,
-          });
+          this.snackBar.open(
+            draft.refundDestination === 'cash'
+              ? 'Return requested. We will call to arrange the pickup, and hand your refund back in cash then.'
+              : 'Return requested. We will call to arrange the pickup.',
+            'Close',
+            { duration: 5000 },
+          );
         },
         error: (err) => {
           this.submittingReturn.set(false);
@@ -1171,6 +1179,7 @@ export class MyOrders implements OnInit, OnDestroy {
     const owed = order.refundPendingAmount ?? 0;
     const toWallet = order.refundedToWallet ?? 0;
     const toSource = order.refundedToSource ?? 0;
+    const byHand = order.refundedByHand ?? 0;
 
     const lines: RefundLine[] = [];
 
@@ -1188,6 +1197,24 @@ export class MyOrders implements OnInit, OnDestroy {
         destination: 'source',
         amount: toSource,
         note: 'Sent back to the payment method you used — usually lands within 5-7 working days',
+        pending: false,
+      });
+    }
+
+    // Pay-on-delivery money we paid back ourselves. It went back the way the rider was paid, so
+    // the order's own collection method says which - and when that was never recorded, the
+    // line says only what is certain.
+    if (byHand > 0) {
+      const via = order.cashCollectedVia;
+      lines.push({
+        destination: via === 'upi' ? 'upi' : via === 'cash' ? 'cash' : 'byhand',
+        amount: byHand,
+        note:
+          via === 'upi'
+            ? 'Sent to the UPI ID you gave us. The reference is on the return below'
+            : via === 'cash'
+              ? 'Handed back to you in cash when we collected the pack'
+              : 'Paid back to you directly, by UPI or in cash',
         pending: false,
       });
     }
@@ -1212,12 +1239,35 @@ export class MyOrders implements OnInit, OnDestroy {
   }
 
   refundIcon(line: RefundLine): string {
-    return line.destination === 'wallet' ? 'account_balance_wallet' : 'credit_card';
+    switch (line.destination) {
+      case 'wallet':
+        return 'account_balance_wallet';
+      case 'upi':
+        return 'qr_code_2';
+      case 'cash':
+      case 'byhand':
+        return 'payments';
+      default:
+        return 'credit_card';
+    }
   }
 
+  /** Where it went, as the words after the amount: "₹100 to your UPI". */
   refundDestinationLabel(line: RefundLine): string {
-    return line.destination === 'wallet' ? 'Ojas wallet' : 'Original payment method';
+    switch (line.destination) {
+      case 'wallet':
+        return 'to your Ojas wallet';
+      case 'upi':
+        return 'to your UPI';
+      case 'cash':
+        return 'back in cash';
+      case 'byhand':
+        return 'paid back to you';
+      default:
+        return 'to your Original payment method';
+    }
   }
+
 
   /** Says what actually happened to the money, rather than a bare "Order cancelled". */
   private cancellationMessage(result: CancelOrderResponse): string {

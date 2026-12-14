@@ -312,6 +312,48 @@
   }
 }
 
+// ===== UPI ID =====
+.rs-upi {
+  margin-top: 12px;
+
+  input {
+    width: 100%;
+    margin-top: 6px;
+    padding: 11px 12px;
+    border: 1px solid var(--ojas-border, #e7e2dc);
+    border-radius: 12px;
+    font: inherit;
+    font-size: 16px; // 16px keeps iOS from zooming the sheet on focus
+    color: var(--ojas-text, #2d2d2d);
+    background: #fff;
+
+    &:focus {
+      outline: none;
+      border-color: var(--ojas-orange, #f25a1a);
+      box-shadow: 0 0 0 3px rgba(242, 90, 26, 0.14);
+    }
+
+    &[aria-invalid='true'] {
+      border-color: #c62828;
+    }
+  }
+
+  small {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.73rem;
+    line-height: 1.4;
+  }
+}
+
+.rs-upi-hint {
+  color: var(--ojas-text-light, #6b6b6b);
+}
+
+.rs-upi-error {
+  color: #b3261e;
+}
+
 // ===== DESTINATION =====
 .rs-destinations {
   display: flex;

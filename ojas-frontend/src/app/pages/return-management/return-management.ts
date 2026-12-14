@@ -49,6 +49,9 @@ export class ReturnManagement implements OnInit {
    * refused by the API too - the customer has to be told something. */
   readonly rejectingId = signal<string | null>(null);
   readonly rejectReason = signal('');
+  /** The UPI transaction reference typed against a return, by id. Sent as the refund's note so
+   * the customer can find the payment on their own statement. */
+  readonly upiReference = signal<Record<string, string>>({});
   /** Just acted on, so the card can flash and the pane can scroll back to it. */
   readonly justActedId = signal<string | null>(null);
 
@@ -119,8 +122,16 @@ export class ReturnManagement implements OnInit {
         return { status: 'Approved', label: 'Approve & schedule pickup' };
       case 'Approved':
         return { status: 'PickedUp', label: 'Mark collected' };
-      case 'PickedUp':
+      case 'PickedUp': {
+        // A Pay-on-delivery refund is paid by the admin, not by the system, so the button is
+        // their confirmation that they have - worded as exactly that.
+        const amount = `₹${request.refundAmount.toFixed(2)}`;
+        if (request.refundDestination === 'upi')
+          return { status: 'Refunded', label: `I've sent ${amount} by UPI` };
+        if (request.refundDestination === 'cash')
+          return { status: 'Refunded', label: `I've handed back ${amount} in cash` };
         return { status: 'Refunded', label: 'Refund the customer' };
+      }
       default:
         return null;
     }
@@ -136,12 +147,56 @@ export class ReturnManagement implements OnInit {
     );
   }
 
+  destinationLabel(request: ReturnRequestResponse): string {
+    switch (request.refundDestination) {
+      case 'wallet':
+        return 'Ojas wallet';
+      case 'upi':
+        return 'their UPI ID';
+      case 'cash':
+        return 'cash, at the pickup';
+      default:
+        return 'original payment method';
+    }
+  }
+
+  destinationIcon(request: ReturnRequestResponse): string {
+    switch (request.refundDestination) {
+      case 'wallet':
+        return 'account_balance_wallet';
+      case 'upi':
+        return 'qr_code_2';
+      case 'cash':
+        return 'payments';
+      default:
+        return 'credit_card';
+    }
+  }
+
+  setUpiReference(id: string, value: string): void {
+    this.upiReference.update((current) => ({ ...current, [id]: value }));
+  }
+
+  copyUpiId(request: ReturnRequestResponse): void {
+    if (!request.upiId) return;
+    navigator.clipboard?.writeText(request.upiId).then(
+      () => this.snackBar.open(`Copied ${request.upiId}`, 'Close', { duration: 2000 }),
+      () => this.snackBar.open('Could not copy. Select the UPI ID and copy it.', 'Close', { duration: 3000 }),
+    );
+  }
+
   advance(request: ReturnRequestResponse): void {
     const next = this.nextAction(request);
     if (!next) return;
 
+    const reference = (this.upiReference()[request.id] ?? '').trim();
+    const note =
+      next.status === 'Refunded' && request.refundDestination === 'upi' && reference
+        ? `UPI reference ${reference}`
+        : null;
+
     this.busyId.set(request.id);
-    this.returnService.updateStatus(request.id, { status: next.status }).subscribe({
+    this.returnService.updateStatus(request.id, { status: next.status, note }).subscribe({
       next: (settlement) => {
         this.busyId.set(null);
         this.reveal(request.id);
@@ -161,6 +216,12 @@ export class ReturnManagement implements OnInit {
           parts.push(`₹${settlement.walletCredited.toFixed(2)} to their wallet`);
         if (settlement.refundedToSource > 0)
           parts.push(`₹${settlement.refundedToSource.toFixed(2)} back to their payment method`);
+        if ((settlement.refundedByHand ?? 0) > 0)
+          parts.push(
+            request.refundDestination === 'upi'
+              ? `₹${settlement.refundedByHand!.toFixed(2)} sent by UPI`
+              : `₹${settlement.refundedByHand!.toFixed(2)} handed back in cash`,
+          );
         if (settlement.refundQueued > 0)
           parts.push(`₹${settlement.refundQueued.toFixed(2)} queued for a manual refund`);
 

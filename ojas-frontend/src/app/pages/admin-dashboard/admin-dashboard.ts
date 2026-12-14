@@ -30,6 +30,7 @@ import { ReviewService } from '../../services/review.service';
 import {
   AdminStatusChangeResponse,
   CancellationPreviewResponse,
+  CollectionMethod,
   CreateStaffRequest,
   OrderResponse,
   Product,
@@ -37,6 +38,7 @@ import {
   StaffUserResponse,
   UpdateOrderStatusRequest,
   UserRole,
+  isCashOnDelivery,
   isPaymentOutstanding,
   isPaymentSettled,
   paymentIcon,
@@ -407,6 +409,37 @@ export class AdminDashboard implements OnInit {
       },
       error: (err: { error?: { message?: string } }) => {
         this.ordersError.set(err?.error?.message ?? 'Could not issue the refund');
+        this.busyOrderAction.set(null);
+      },
+    });
+  }
+
+  /**
+   * Whether to ask the admin how a Pay-on-delivery order was paid. Only once it is on its way or
+   * delivered - before that there is nothing to collect - and only until it is recorded. The
+   * rider normally records it; this is for an order the owner delivered, or a tap the rider missed,
+   * without which the customer could never be refunded on a return.
+   */
+  needsDoorPayment(order: OrderResponse): boolean {
+    if (!isCashOnDelivery(order) || order.paymentStatus === 'Collected') return false;
+    const status = order.status.toLowerCase();
+    return status === 'shipped' || status === 'outfordelivery' || status === 'delivered';
+  }
+
+  markPaymentCollected(order: OrderResponse, via: CollectionMethod): void {
+    this.ordersError.set('');
+    this.busyOrderAction.set(`${order.id}-collect`);
+
+    this.orderService.markPaymentCollectedAsAdmin(order.id, via).subscribe({
+      next: (updated) => {
+        this.replaceOrder(order.id, updated);
+        this.busyOrderAction.set(null);
+        this.showSuccess(
+          `${this.money(order.totalAmount)} recorded as paid ${via === 'upi' ? 'by UPI' : 'in cash'}`,
+        );
+      },
+      error: (err: { error?: { message?: string } }) => {
+        this.ordersError.set(err?.error?.message ?? 'Could not record the payment');
         this.busyOrderAction.set(null);
       },
     });

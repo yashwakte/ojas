@@ -32,7 +32,9 @@ public static class ReturnMapping
                 .Select(e => new ReturnRequestEventDto(e.Status, e.Note, e.By, e.At))
                 .ToList(),
             request.CreatedAt,
-            request.UpdatedAt);
+            request.UpdatedAt,
+            RefundedByHand: request.RefundedByHand,
+            UpiId: request.UpiId);
 
     /// <summary>The queue view: everything above plus who to call and where to collect from.</summary>
     public static ReturnRequestResponse ToAdminResponse(this ReturnRequest request) =>
@@ -54,5 +56,6 @@ public static class ReturnMapping
                 .Select(i => new ReturnableItemDto(
                     i.ProductId, i.ProductName, i.Weight, i.Price,
                     i.OrderedQuantity, i.ReturnableQuantity, i.UnitRefund))
-                .ToList());
+                .ToList(),
+            eligibility.RefundOptions);
 }

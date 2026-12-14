@@ -187,6 +187,40 @@
                     </span>
                   </div>
 
+                  <!-- Pay on delivery, not yet recorded as paid. The rider normally records it;
+                       this is for an order the owner delivered, or a tap the rider missed. A
+                       return cannot be refunded until it is, because until then the order holds
+                       no money. -->
+                  @if (needsDoorPayment(order)) {
+                    <div class="refund-owed door-payment">
+                      <div class="refund-owed-text">
+                        <mat-icon>payments</mat-icon>
+                        <span>
+                          {{ order.totalAmount | currency: 'INR' : 'symbol' : '1.2-2' }} to collect
+                          on delivery. Once paid, record how:
+                        </span>
+                      </div>
+                      <div class="door-payment-actions">
+                        <button
+                          mat-stroked-button
+                          [disabled]="busyOrderAction() === order.id + '-collect'"
+                          (click)="markPaymentCollected(order, 'upi')"
+                        >
+                          <mat-icon>qr_code_2</mat-icon>
+                          Paid by UPI
+                        </button>
+                        <button
+                          mat-stroked-button
+                          [disabled]="busyOrderAction() === order.id + '-collect'"
+                          (click)="markPaymentCollected(order, 'cash')"
+                        >
+                          <mat-icon>payments</mat-icon>
+                          Paid in cash
+                        </button>
+                      </div>
+                    </div>
+                  }
+
                   <!-- Money owed back. This is the only place it is visible: a cancelling
                        customer who asks for their money on the original payment method leaves
                        exactly this, and before it existed no admin was ever told. -->
@@ -212,7 +246,11 @@
                   <!-- Broken out by destination: a cancellation routinely returns the
                        wallet-funded share to the wallet and the rest to the card, and one total
                        cannot answer "where did the customer's money actually go". -->
-                  @if ((order.refundedToWallet ?? 0) > 0 || (order.refundedToSource ?? 0) > 0) {
+                  @if (
+                    (order.refundedToWallet ?? 0) > 0 ||
+                    (order.refundedToSource ?? 0) > 0 ||
+                    (order.refundedByHand ?? 0) > 0
+                  ) {
                     <div class="refund-done">
                       <p class="refund-done-title">
                         <mat-icon>check_circle</mat-icon>
@@ -223,6 +261,12 @@
                           <li>
                             {{ order.refundedToSource | currency: 'INR' : 'symbol' : '1.2-2' }} to
                             the original payment method
+                          </li>
+                        }
+                        @if ((order.refundedByHand ?? 0) > 0) {
+                          <li>
+                            {{ order.refundedByHand | currency: 'INR' : 'symbol' : '1.2-2' }} paid
+                            back by you, by UPI or in cash
                           </li>
                         }
                         @if ((order.refundedToWallet ?? 0) > 0) {

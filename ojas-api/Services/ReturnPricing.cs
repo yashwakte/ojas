@@ -31,7 +31,7 @@ public static class ReturnPricing
         // every time part of this order is refunded. Using the live figure would shrink each
         // successive return's ratio and quietly short-change a customer returning two packs in
         // two requests rather than one.
-        var originallyPaid = order.WalletAmountApplied + order.Payments.Sum(p => p.Amount);
+        var originallyPaid = order.WalletAmountApplied + order.Payments.Sum(p => p.Amount) + order.CashCollected;
         if (originallyPaid <= 0) return 0m;
 
         var ratio = originallyPaid / order.TotalAmount;

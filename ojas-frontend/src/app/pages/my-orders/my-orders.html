@@ -437,7 +437,7 @@
                       <mat-icon>{{ refundIcon(line) }}</mat-icon>
                       <span class="refund-line-text">
                         <strong>{{ line.amount | currency: 'INR' : 'symbol' : '1.2-2' }}</strong>
-                        to your {{ refundDestinationLabel(line) }}
+                        {{ refundDestinationLabel(line) }}
                         <small>{{ line.note }}</small>
                       </span>
                     </li>

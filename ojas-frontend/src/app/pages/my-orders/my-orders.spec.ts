@@ -1305,6 +1305,32 @@ describe('MyOrders', () => {
       ]);
     });
 
+    it('says a Pay-on-delivery refund went back by UPI or in cash, never to the wallet', () => {
+      const returned = {
+        ...order,
+        status: 'Delivered',
+        paymentMethod: 'COD',
+        paymentStatus: 'Collected',
+        cashCollectedVia: 'upi' as const,
+        amountPaid: 70,
+        amountRefunded: 100,
+        refundedByHand: 100,
+        refundedToWallet: 0,
+        refundedToSource: 0,
+      };
+      userServiceSpy.getMyOrders.and.returnValue(of([returned]));
+      const fixture = create();
+      const page = fixture.componentInstance;
+
+      const refund = page.refundBreakdown(returned)!;
+      expect(refund.lines.map((l) => [l.destination, l.amount])).toEqual([['upi', 100]]);
+      expect(page.refundDestinationLabel(refund.lines[0])).toBe('to your UPI');
+
+      const cash = page.refundBreakdown({ ...returned, cashCollectedVia: 'cash' })!;
+      expect(cash.lines[0].destination).toBe('cash');
+      expect(page.refundDestinationLabel(cash.lines[0])).toBe('back in cash');
+    });
+
     it('says nothing on an ordinary order that was never refunded', () => {
       userServiceSpy.getMyOrders.and.returnValue(of([order]));
       const fixture = create();
@@ -1359,6 +1385,24 @@ describe('MyOrders', () => {
       expect(
         fixture.componentInstance.canOfferReturn(delivered({ amountPaid: 0 })),
       ).toBeFalse();
+    });
+
+    /** The customer paid at the door even if the rider has not recorded it yet, so the button is
+     * there and the server's answer says what to do - rather than the button simply missing. */
+    it('offers it on a delivered Pay-on-delivery order, recorded as paid or not', () => {
+      userServiceSpy.getMyOrders.and.returnValue(of([order]));
+      const fixture = create();
+
+      expect(
+        fixture.componentInstance.canOfferReturn(
+          delivered({ paymentMethod: 'COD', paymentStatus: 'Pending', amountPaid: 0 }),
+        ),
+      ).toBeTrue();
+      expect(
+        fixture.componentInstance.canOfferReturn(
+          delivered({ paymentMethod: 'COD', paymentStatus: 'Collected', amountPaid: 170 }),
+        ),
+      ).toBeTrue();
     });
 
     /** An order delivered before the stamp existed cannot be judged locally, so the server is

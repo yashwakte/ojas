@@ -26,7 +26,8 @@ public record ReturnEligibility(
     string? Reason,
     DateTime? WindowEndsAt,
     decimal Refundable,
-    List<ReturnableItem> Items);
+    List<ReturnableItem> Items,
+    List<string>? RefundOptions = null);
 
 /// <summary>What settling a return actually did with the money.</summary>
 public record ReturnSettlement(
@@ -35,7 +36,8 @@ public record ReturnSettlement(
     decimal WalletCredited,
     decimal RefundedToSource,
     decimal RefundQueued,
-    string? RefundError = null);
+    string? RefundError = null,
+    decimal RefundedByHand = 0);
 
 /// <summary>
 /// The whole life of a return request: what may be returned, raising one, and settling it.
@@ -56,6 +58,39 @@ public class ReturnService(
     ILogger<ReturnService> logger)
 {
     private readonly IMongoCollection<ReturnRequest> _returns = db.ReturnRequests;
+
+    /// <summary>name@bank - the handle part as NPCI allows it, the provider part letters and
+    /// digits. Loose enough for every real handle, tight enough to catch a phone number or an
+    /// email typed into the wrong box.</summary>
+    private static readonly System.Text.RegularExpressions.Regex UpiIdPattern =
+        new(@"^[a-z0-9][a-z0-9._-]{1,255}@[a-z][a-z0-9]{1,63}$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static string? NormalizeUpiId(string? value)
+    {
+        var trimmed = value?.Trim().ToLowerInvariant();
+        return string.IsNullOrEmpty(trimmed) || !UpiIdPattern.IsMatch(trimmed) ? null : trimmed;
+    }
+
+    /// <summary>
+    /// Where this order's refund may go. "However they paid" is the rule: an order paid online
+    /// goes back to the card or UPI account behind it; a Pay-on-delivery order goes back the way
+    /// the rider was paid - to the customer's UPI ID, or in cash when the pack is collected. The
+    /// wallet is always offered, because it is instant.
+    /// </summary>
+    public static List<string> RefundOptionsFor(Order order)
+    {
+        if (!OrderService.IsCashOnDelivery(order))
+            return [RefundDestinations.Wallet, RefundDestinations.Source];
+
+        return order.CashCollectedVia switch
+        {
+            CollectionMethods.Upi => [RefundDestinations.Wallet, RefundDestinations.Upi],
+            CollectionMethods.Cash => [RefundDestinations.Wallet, RefundDestinations.Cash],
+            // Collected before the rider's screen asked how: let the customer say.
+            _ => [RefundDestinations.Wallet, RefundDestinations.Upi, RefundDestinations.Cash],
+        };
+    }
 
     /// <summary>Every request against an order that still holds its items - anything not
     /// rejected or cancelled. What is left of each line is the ordered quantity less these.</summary>
@@ -90,6 +125,18 @@ public class ReturnService(
                 false,
                 $"The {ReturnPolicy.WindowDays}-day return window for this order closed on " +
                 $"{windowEndsAt:d MMM yyyy}. Please call us if something is wrong - we will still help.",
+                windowEndsAt, 0m, none);
+        }
+
+        // A Pay-on-delivery order holds no money until the payment at the door is recorded.
+        // Normally the rider records it as they hand over the order; if they did not, the return
+        // would refund money the books say was never taken - so it waits for us to fix that.
+        if (OrderService.IsCashOnDelivery(order) && order.CashCollected <= 0 &&
+            !string.Equals(order.PaymentStatus, "Collected", StringComparison.Ordinal))
+        {
+            return new ReturnEligibility(
+                false,
+                "We have not recorded your payment on delivery yet. Please call us and we will set up the return.",
                 windowEndsAt, 0m, none);
         }
 
@@ -136,7 +183,7 @@ public class ReturnService(
                 windowEndsAt, refundable, items);
         }
 
-        return new ReturnEligibility(true, null, windowEndsAt, refundable, items);
+        return new ReturnEligibility(true, null, windowEndsAt, refundable, items, RefundOptionsFor(order));
     }
 
     public async Task<ReturnEligibility?> GetEligibilityAsync(string orderId, string userId)
@@ -166,7 +213,8 @@ public class ReturnService(
         IReadOnlyList<(string ProductId, int Quantity)> requested,
         string reason,
         string? comment,
-        string refundDestination)
+        string refundDestination,
+        string? upiId = null)
     {
         var order = await orderService.GetOrderByIdAsync(orderId);
         if (order == null || !string.Equals(order.UserId, userId, StringComparison.Ordinal))
@@ -180,8 +228,18 @@ public class ReturnService(
         if (normalizedReason == null)
             return new CreateOutcome(null, "Please choose a reason for the return.");
 
-        if (!RefundDestinations.IsValid(refundDestination))
+        // The destination has to be one this order offers - a Pay-on-delivery order has no
+        // gateway payment to send "source" back to, and an online one has no cash to hand back.
+        if (eligibility.RefundOptions == null || !eligibility.RefundOptions.Contains(refundDestination))
             return new CreateOutcome(null, "Choose where the refund should go.");
+
+        string? normalizedUpiId = null;
+        if (refundDestination == RefundDestinations.Upi)
+        {
+            normalizedUpiId = NormalizeUpiId(upiId);
+            if (normalizedUpiId == null)
+                return new CreateOutcome(null, "Enter the UPI ID to refund to, like name@okaxis.");
+        }
 
         var lines = new List<ReturnRequestItem>();
         foreach (var (productId, quantity) in requested)
@@ -231,6 +289,7 @@ public class ReturnService(
             Reason = normalizedReason,
             Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(),
             RefundDestination = refundDestination,
+            UpiId = normalizedUpiId,
             RefundAmount = total,
             Status = ReturnRequestStatuses.Requested,
             Events =
@@ -337,10 +396,13 @@ public class ReturnService(
     /// entire reason the flow has a pickup step. The status is claimed first, by a filtered
     /// update, so the refund below can only ever run once however many admins press the button.
     /// </summary>
-    public async Task<ReturnSettlement> RefundAsync(string id)
+    /// <param name="note">For a UPI refund, the transfer reference, shown to the customer so they
+    /// can find it on their statement. Optional everywhere.</param>
+    public async Task<ReturnSettlement> RefundAsync(string id, string? note = null)
     {
         var claimed = await TryTransitionAsync(
-            id, [ReturnRequestStatuses.PickedUp], ReturnRequestStatuses.Refunded, "admin", null);
+            id, [ReturnRequestStatuses.PickedUp], ReturnRequestStatuses.Refunded, "admin",
+            string.IsNullOrWhiteSpace(note) ? null : note.Trim());
 
         if (claimed == null)
         {
@@ -367,12 +429,21 @@ public class ReturnService(
 
         var walletCredited = 0m;
         var refundedToSource = 0m;
+        var refundedByHand = 0m;
         var queued = 0m;
         string? error = null;
 
         if (amount <= 0)
         {
             error = "This order has no refundable balance left.";
+        }
+        else if (RefundDestinations.IsByHand(claimed.RefundDestination))
+        {
+            // Pay-on-delivery money never went through the gateway, so it cannot come back
+            // through it. The admin pays it - UPI to the customer's ID, or cash at the pickup -
+            // and pressing Refund is their word that they have. Only then is it recorded.
+            await orderService.AddRefundedByHandAsync(order.Id!, amount);
+            refundedByHand = amount;
         }
         else if (claimed.RefundDestination == RefundDestinations.Wallet && order.UserId != null)
         {
@@ -402,7 +473,7 @@ public class ReturnService(
 
         // Returned packs are unopened by the terms of the policy, so they go back on the shelf.
         // Untracked products - which is all of them at the owner's instruction - ignore this.
-        if (walletCredited > 0 || refundedToSource > 0)
+        if (walletCredited > 0 || refundedToSource > 0 || refundedByHand > 0)
         {
             await productService.RestoreStockAsync(
                 claimed.Items.Select(i => (i.ProductId, i.Quantity)));
@@ -416,13 +487,15 @@ public class ReturnService(
                 .Set(r => r.RefundedToWallet, walletCredited)
                 .Set(r => r.RefundedToSource, refundedToSource)
                 .Set(r => r.RefundQueued, queued)
+                .Set(r => r.RefundedByHand, refundedByHand)
                 .Set(r => r.UpdatedAt, DateTime.UtcNow),
             new FindOneAndUpdateOptions<ReturnRequest> { ReturnDocument = ReturnDocument.After });
 
         logger.LogInformation(
-            "Return {ReturnId} on order {OrderId} settled: {Wallet} to wallet, {Source} to source, {Queued} queued.",
-            id, claimed.OrderId, walletCredited, refundedToSource, queued);
+            "Return {ReturnId} on order {OrderId} settled: {Wallet} to wallet, {Source} to source, {ByHand} by hand, {Queued} queued.",
+            id, claimed.OrderId, walletCredited, refundedToSource, refundedByHand, queued);
 
-        return new ReturnSettlement(true, settled ?? claimed, walletCredited, refundedToSource, queued, error);
+        return new ReturnSettlement(
+            true, settled ?? claimed, walletCredited, refundedToSource, queued, error, refundedByHand);
     }
 }

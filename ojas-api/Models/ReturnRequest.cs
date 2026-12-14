@@ -192,8 +192,9 @@ public class ReturnRequest
     public string Status { get; set; } = ReturnRequestStatuses.Requested;
 
     /// <summary>Where the money goes once this is settled - the customer's choice, made when they
-    /// raise the request, and the same fork a cancellation offers. Wallet is immediate; source
-    /// waits for an admin, because a customer action must never move real money on its own.</summary>
+    /// raise the request. Wallet is immediate; source waits for an admin, because a customer
+    /// action must never move real money on its own. A Pay-on-delivery order offers "upi" or
+    /// "cash" in place of source - see <see cref="RefundDestinations"/>.</summary>
     [BsonElement("refundDestination")]
     public string RefundDestination { get; set; } = RefundDestinations.Wallet;
 
@@ -214,6 +215,17 @@ public class ReturnRequest
     /// same way a cancellation queues what it could not pay out.</summary>
     [BsonElement("refundQueued")]
     public decimal RefundQueued { get; set; }
+
+    /// <summary>Where a "upi" refund is sent: the customer's own UPI ID, given when they raised
+    /// the return. Null for every other destination.</summary>
+    [BsonElement("upiId")]
+    public string? UpiId { get; set; }
+
+    /// <summary>What an admin paid back outside the gateway on settling - a UPI transfer or cash
+    /// at pickup, for a Pay-on-delivery order. Recorded only when the admin confirms they have
+    /// actually paid it.</summary>
+    [BsonElement("refundedByHand")]
+    public decimal RefundedByHand { get; set; }
 
     [BsonElement("events")]
     public List<ReturnRequestEvent> Events { get; set; } = [];

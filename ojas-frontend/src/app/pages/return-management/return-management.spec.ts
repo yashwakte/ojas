@@ -134,4 +134,51 @@ describe('ReturnManagement', () => {
     expect(pane.canReject(request({ status: 'PickedUp' }))).toBeTrue();
     expect(pane.canReject(request({ status: 'Refunded' }))).toBeFalse();
   });
+
+  it('on a UPI refund, shows where to send it and words the button as the admin confirming they paid', () => {
+    const upi = request({
+      status: 'PickedUp',
+      refundDestination: 'upi',
+      upiId: 'asha@okaxis',
+      refundAmount: 100,
+    });
+    const fixture = create([upi]);
+    const text = fixture.nativeElement.textContent as string;
+
+    expect(text).toContain('Refund to their UPI ID');
+    expect(text).toContain('asha@okaxis');
+    expect(text).toContain('Send ₹100.00 to asha@okaxis');
+    expect(fixture.componentInstance.nextAction(upi)!.label).toBe("I've sent ₹100.00 by UPI");
+  });
+
+  it('sends the UPI reference as the refund note, so the customer can find the payment', () => {
+    const upi = request({ status: 'PickedUp', refundDestination: 'upi', upiId: 'asha@okaxis' });
+    const fixture = create([upi]);
+    const pane = fixture.componentInstance;
+
+    pane.setUpiReference('r1', ' 412345678901 ');
+    pane.advance(pane.queue()[0]);
+
+    const sent = http.expectOne(`${base}/admin/r1/status`);
+    expect(sent.request.body).toEqual({ status: 'Refunded', note: 'UPI reference 412345678901' });
+    sent.flush({
+      request: request({ status: 'Refunded', refundDestination: 'upi', refundedByHand: 200 }),
+      walletCredited: 0,
+      refundedToSource: 0,
+      refundQueued: 0,
+      refundedByHand: 200,
+    });
+  });
+
+  it('on a cash refund, tells the admin to take the cash to the pickup', () => {
+    const cash = request({ status: 'Approved', refundDestination: 'cash', refundAmount: 150 });
+    const fixture = create([cash]);
+    const text = fixture.nativeElement.textContent as string;
+
+    expect(text).toContain('Refund to cash, at the pickup');
+    expect(text).toContain('Take ₹150.00 in cash');
+    expect(
+      fixture.componentInstance.nextAction({ ...cash, status: 'PickedUp' })!.label,
+    ).toBe("I've handed back ₹150.00 in cash");
+  });
 });

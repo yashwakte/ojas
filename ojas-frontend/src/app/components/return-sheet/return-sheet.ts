@@ -1,11 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import {
   RETURN_REASONS,
-  RefundDestination,
   ReturnEligibility,
+  ReturnRefundDestination,
   ReturnReason,
   ReturnableItem,
 } from '../../models/interfaces';
@@ -16,8 +28,44 @@ export interface ReturnDraft {
   items: { productId: string; quantity: number }[];
   reason: ReturnReason;
   comment: string | null;
-  refundDestination: RefundDestination;
+  refundDestination: ReturnRefundDestination;
+  /** Only for a "upi" refund: where to send it. */
+  upiId: string | null;
 }
+
+/** How each refund destination is described on the sheet. */
+interface DestinationOption {
+  value: ReturnRefundDestination;
+  icon: string;
+  title: string;
+  hint: string;
+}
+
+const DESTINATIONS: Record<ReturnRefundDestination, Omit<DestinationOption, 'value'>> = {
+  wallet: {
+    icon: 'account_balance_wallet',
+    title: 'Ojas wallet',
+    hint: 'Credited as soon as we have checked the pack',
+  },
+  source: {
+    icon: 'credit_card',
+    title: 'Back to how you paid',
+    hint: '5–7 working days once we release it',
+  },
+  upi: {
+    icon: 'qr_code_2',
+    title: 'To your UPI ID',
+    hint: 'You paid by UPI, so we send it back by UPI once we have the pack',
+  },
+  cash: {
+    icon: 'payments',
+    title: 'Cash, at the pickup',
+    hint: 'You paid in cash, so we hand it back when we collect the pack',
+  },
+};
+
+/** name@bank. Same rule the API applies, so the button never enables for an ID it will refuse. */
+const UPI_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,255}@[a-z][a-z0-9]{1,63}$/;
 
 /**
  * Asking to send part of a delivered order back.
@@ -70,7 +118,33 @@ export class ReturnSheet {
 
   protected readonly reason = signal<ReturnReason | null>(null);
   protected readonly comment = signal('');
-  protected readonly destination = signal<RefundDestination>('wallet');
+  protected readonly destination = signal<ReturnRefundDestination>('wallet');
+  private readonly injector = inject(Injector);
+  private readonly upiInput = viewChild<ElementRef<HTMLInputElement>>('upiInput');
+
+  protected readonly upiId = signal('');
+  /** Set once they leave the UPI field, so the error does not shout at someone still typing. */
+  protected readonly upiTouched = signal(false);
+
+  /**
+   * The destinations this order offers. The API decides — a Pay-on-delivery order goes back the
+   * way the rider was paid — and an older API that does not say falls back to the original pair,
+   * without the card option on an order the wallet paid for outright.
+   */
+  protected readonly destinations = computed<DestinationOption[]>(() => {
+    const offered =
+      this.eligibility().refundOptions ??
+      (this.walletOnly() ? ['wallet'] : (['wallet', 'source'] as ReturnRefundDestination[]));
+    return offered.map((value) => ({ value, ...DESTINATIONS[value] }));
+  });
+
+  protected readonly upiValid = computed(() =>
+    UPI_ID_PATTERN.test(this.upiId().trim().toLowerCase()),
+  );
+
+  protected readonly upiMissing = computed(
+    () => this.destination() === 'upi' && !this.upiValid(),
+  );
 
   /** Only lines with something left to return are offered. A line already fully claimed by an
    * earlier request is not a choice, and showing it greyed would only invite the question. */
@@ -134,7 +208,11 @@ export class ReturnSheet {
   });
 
   protected readonly canSubmit = computed(
-    () => this.selectedCount() > 0 && this.reason() !== null && !this.submitting(),
+    () =>
+      this.selectedCount() > 0 &&
+      this.reason() !== null &&
+      !this.upiMissing() &&
+      !this.submitting(),
   );
 
   /** A free-text note is required for "Something else" — a reason of "other" with nothing after
@@ -149,8 +227,13 @@ export class ReturnSheet {
     this.reason.set(reason);
   }
 
-  protected chooseDestination(destination: RefundDestination): void {
+  protected chooseDestination(destination: ReturnRefundDestination): void {
     this.destination.set(destination);
+    // The field appears below the options, often under the fold on a phone - and it is the one
+    // thing they have to do next, so take them to it.
+    if (destination === 'upi') {
+      afterNextRender(() => this.upiInput()?.nativeElement.focus(), { injector: this.injector });
+    }
   }
 
   protected submit(): void {
@@ -162,6 +245,7 @@ export class ReturnSheet {
       reason: this.reason()!,
       comment: this.comment().trim() || null,
       refundDestination: this.destination(),
+      upiId: this.destination() === 'upi' ? this.upiId().trim().toLowerCase() : null,
     });
   }
 

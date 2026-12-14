@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
+  CollectionMethod,
   OfferEligibility,
   AdminStatusChangeResponse,
   AssignDeliveryPartnerRequest,
@@ -158,7 +159,17 @@ export class OrderService {
 
   /** Recorded separately from delivery - a partner can hand over the goods without
    * successfully collecting cash, so the two aren't allowed to imply each other. */
-  markPaymentCollected(orderId: string): Observable<void> {
-    return this.http.patch<void>(`${this.apiUrl}/delivery/${orderId}/payment-collected`, {});
+  /** The rider recording the door payment, and how it was made. */
+  markPaymentCollected(orderId: string, via: CollectionMethod): Observable<void> {
+    return this.http.patch<void>(`${this.apiUrl}/delivery/${orderId}/payment-collected`, { via });
+  }
+
+  /** The same record made by an admin - for an order they delivered themselves, or one the rider
+   * forgot to mark. Without it a delivered Pay-on-delivery order cannot be refunded on a return. */
+  markPaymentCollectedAsAdmin(orderId: string, via: CollectionMethod): Observable<OrderResponse> {
+    return this.http.patch<OrderResponse>(
+      `${this.apiUrl}/admin/${orderId}/payment-collected`,
+      { via },
+    );
   }
 }

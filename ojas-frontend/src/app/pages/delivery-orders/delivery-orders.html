@@ -76,18 +76,31 @@
               <mat-icon>{{ paymentIcon(order) }}</mat-icon>
               {{ paymentLabel(order) }}
             </span>
-            <!-- Only a legacy COD order has cash to collect at the door. Offering this on an
-                 order already paid online would let a real "Paid" state be overwritten with
-                 "Collected", losing what actually happened to the money. -->
+            <!-- Only a Pay-on-delivery order has money to collect at the door. Offering this on
+                 an order already paid online would let a real "Paid" state be overwritten with
+                 "Collected", losing what actually happened to the money. How they paid is asked
+                 because a return is refunded the same way: by UPI, or cash at the pickup. -->
             @if (isCashOnDelivery(order) && order.paymentStatus !== 'Collected') {
-              <button
-                mat-stroked-button
-                class="collect-btn"
-                [disabled]="busyPaymentOrderId() === order.id"
-                (click)="markPaymentCollected(order.id)"
-              >
-                Mark Payment Collected
-              </button>
+              <div class="collect-group" role="group" aria-label="Record the payment">
+                <button
+                  mat-stroked-button
+                  class="collect-btn"
+                  [disabled]="busyPaymentOrderId() === order.id"
+                  (click)="markPaymentCollected(order.id, 'upi')"
+                >
+                  <mat-icon>qr_code_2</mat-icon>
+                  Paid by UPI
+                </button>
+                <button
+                  mat-stroked-button
+                  class="collect-btn"
+                  [disabled]="busyPaymentOrderId() === order.id"
+                  (click)="markPaymentCollected(order.id, 'cash')"
+                >
+                  <mat-icon>payments</mat-icon>
+                  Paid in cash
+                </button>
+              </div>
             }
           </div>
 

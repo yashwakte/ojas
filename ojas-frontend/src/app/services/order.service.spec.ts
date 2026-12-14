@@ -142,11 +142,19 @@ describe('OrderService', () => {
     req.flush(null);
   });
 
-  it('markPaymentCollected() patches /orders/delivery/:id/payment-collected', () => {
-    service.markPaymentCollected('o1').subscribe();
+  it('markPaymentCollected() patches /orders/delivery/:id/payment-collected with how it was paid', () => {
+    service.markPaymentCollected('o1', 'cash').subscribe();
     const req = httpMock.expectOne(`${environment.apiUrl}/orders/delivery/o1/payment-collected`);
     expect(req.request.method).toBe('PATCH');
-    expect(req.request.body).toEqual({});
+    expect(req.request.body).toEqual({ via: 'cash' });
     req.flush(null);
+  });
+
+  it('markPaymentCollectedAsAdmin() patches /orders/admin/:id/payment-collected', () => {
+    service.markPaymentCollectedAsAdmin('o1', 'upi').subscribe();
+    const req = httpMock.expectOne(`${environment.apiUrl}/orders/admin/o1/payment-collected`);
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ via: 'upi' });
+    req.flush({});
   });
 });

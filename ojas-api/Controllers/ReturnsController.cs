@@ -69,7 +69,8 @@ public class ReturnsController(
             request.Items.Select(i => (i.ProductId, i.Quantity)).ToList(),
             request.Reason,
             request.Comment,
-            request.RefundDestination);
+            request.RefundDestination,
+            request.UpiId);
 
         if (outcome.Request == null)
             return BadRequest(new { message = outcome.Error ?? "This return could not be raised." });
@@ -163,7 +164,7 @@ public class ReturnsController(
 
             case ReturnRequestStatuses.Refunded:
             {
-                var settlement = await returnService.RefundAsync(id);
+                var settlement = await returnService.RefundAsync(id, request.Note);
                 if (!settlement.Settled)
                     return Conflict(new { message = settlement.RefundError ?? "This return could not be refunded." });
 
@@ -175,7 +176,8 @@ public class ReturnsController(
                     settlement.WalletCredited,
                     settlement.RefundedToSource,
                     settlement.RefundQueued,
-                    settlement.RefundError));
+                    settlement.RefundError,
+                    settlement.RefundedByHand));
             }
 
             default:

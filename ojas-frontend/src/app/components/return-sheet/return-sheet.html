@@ -113,41 +113,55 @@
       <h4 class="rs-step-title"><span class="rs-step-no">3</span> Where should the refund go?</h4>
 
       <div class="rs-destinations" role="radiogroup" aria-label="Where the refund goes">
-        <button
-          type="button"
-          class="rs-destination"
-          role="radio"
-          [class.selected]="destination() === 'wallet'"
-          [attr.aria-checked]="destination() === 'wallet'"
-          (click)="chooseDestination('wallet')"
-        >
-          <mat-icon>account_balance_wallet</mat-icon>
-          <span>
-            <strong>Ojas wallet</strong>
-            <small>Credited as soon as we have checked the pack</small>
-          </span>
-        </button>
-
-        <!-- Withheld when the order was paid entirely from wallet credit: there is no card
-             behind it to send anything back to, and offering the choice would be a promise the
-             money cannot keep. -->
-        @if (!walletOnly()) {
+        <!-- The API decides what is offered: an order paid online goes back to the card or UPI
+             account behind it, a Pay-on-delivery one the way the rider was paid. -->
+        @for (option of destinations(); track option.value) {
           <button
             type="button"
             class="rs-destination"
             role="radio"
-            [class.selected]="destination() === 'source'"
-            [attr.aria-checked]="destination() === 'source'"
-            (click)="chooseDestination('source')"
+            [class.selected]="destination() === option.value"
+            [attr.aria-checked]="destination() === option.value"
+            (click)="chooseDestination(option.value)"
           >
-            <mat-icon>credit_card</mat-icon>
+            <mat-icon>{{ option.icon }}</mat-icon>
             <span>
-              <strong>Back to how you paid</strong>
-              <small>5–7 working days once we release it</small>
+              <strong>{{ option.title }}</strong>
+              <small>{{ option.hint }}</small>
             </span>
           </button>
         }
       </div>
+
+      @if (destination() === 'upi') {
+        <label class="rs-comment rs-upi">
+          <span class="rs-comment-label">Your UPI ID <em>Required</em></span>
+          <input
+            #upiInput
+            type="text"
+            inputmode="email"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            maxlength="100"
+            placeholder="name@okaxis"
+            [ngModel]="upiId()"
+            (ngModelChange)="upiId.set($event)"
+            (blur)="upiTouched.set(true)"
+            [attr.aria-invalid]="upiTouched() && upiMissing()"
+            aria-describedby="rsUpiHint"
+          />
+          @if (upiTouched() && upiMissing()) {
+            <small id="rsUpiHint" class="rs-upi-error">
+              That doesn't look like a UPI ID. It looks like name&#64;bank, and your UPI app shows it.
+            </small>
+          } @else {
+            <small id="rsUpiHint" class="rs-upi-hint">
+              Find it in your UPI app (GPay, PhonePe, Paytm) under your profile.
+            </small>
+          }
+        </label>
+      }
     </section>
 
     <p class="rs-promise">
@@ -185,6 +199,8 @@
         Choose a reason
       } @else if (commentMissing()) {
         Add a note
+      } @else if (upiMissing()) {
+        Add your UPI ID
       } @else {
         Request return of {{ selectedCount() }} item{{ selectedCount() === 1 ? '' : 's' }}
       }

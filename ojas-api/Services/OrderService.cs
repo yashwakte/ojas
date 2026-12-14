@@ -381,18 +381,42 @@ public class OrderService(IMongoDbService db)
         return result.MatchedCount > 0;
     }
 
-    /// <summary>Recorded by the delivery partner once cash actually changes hands - a
-    /// separate action from marking the order Delivered, since a partner can deliver
-    /// without successfully collecting (a dispute, no cash on hand) and that has to stay
-    /// visible rather than being masked by the delivery status alone.</summary>
-    public async Task<bool> MarkPaymentCollectedAsync(string orderId)
+    /// <summary>
+    /// Recorded once the door payment actually changes hands - a separate action from marking the
+    /// order Delivered, since a partner can deliver without collecting (a dispute, no cash on
+    /// hand) and that has to stay visible rather than being masked by the delivery status alone.
+    ///
+    /// Stores what was collected and how, so the order holds that money the way an online order
+    /// holds a gateway payment: <see cref="Order.AmountPaid"/> rises by it, and a return can refund
+    /// it. The amount is what was still owed - the total less anything already paid against the
+    /// order - and it is written only if nothing was collected yet, in the same operation, so a
+    /// double tap or the rider and an admin pressing together cannot record the cash twice.
+    /// </summary>
+    /// <returns>False only when the order does not exist; collecting twice is not an error.</returns>
+    public async Task<bool> MarkPaymentCollectedAsync(string orderId, string? via)
     {
+        var order = await GetOrderByIdAsync(orderId);
+        if (order == null) return false;
+
+        var alreadyHeld = order.WalletAmountApplied + order.Payments.Sum(p => p.Amount) + order.GatewayDiscountTotal;
+        var collected = Math.Max(0m, Math.Round(order.TotalAmount - alreadyHeld, 2, MidpointRounding.AwayFromZero));
+
         var update = Builders<Order>.Update
             .Set(o => o.PaymentStatus, "Collected")
+            .Set(o => o.CashCollected, collected)
+            .Set(o => o.CashCollectedVia, CollectionMethods.Normalize(via))
+            .Set(o => o.CashCollectedAt, DateTime.UtcNow)
             .Set(o => o.UpdatedAt, DateTime.UtcNow);
 
-        var result = await _orders.UpdateOneAsync(o => o.Id == orderId, update);
-        return result.MatchedCount > 0;
+        await _orders.UpdateOneAsync(
+            Builders<Order>.Filter.And(
+                Builders<Order>.Filter.Eq(o => o.Id, orderId),
+                Builders<Order>.Filter.Eq(o => o.CashCollected, 0m),
+                Builders<Order>.Filter.Ne(o => o.PaymentStatus, "Collected")),
+            update);
+
+        await RefreshPaymentStateAsync(orderId);
+        return true;
     }
 
     /// <summary>Records wallet credit spent on an order. Payment method and status come along
@@ -702,6 +726,20 @@ public class OrderService(IMongoDbService db)
 
     /// <summary>Adds to what has been handed back, so the paid figure falls without any record
     /// of the original capture being rewritten.</summary>
+    /// <summary>A refund an admin paid outside the gateway - UPI to the customer's own ID, or cash
+    /// at pickup. Counted in the refunded total and, separately, as paid by hand, so the order
+    /// never reports it as wallet credit.</summary>
+    public async Task<bool> AddRefundedByHandAsync(string orderId, decimal amount)
+    {
+        var update = Builders<Order>.Update
+            .Inc(o => o.AmountRefunded, amount)
+            .Inc(o => o.RefundedByHand, amount)
+            .Set(o => o.UpdatedAt, DateTime.UtcNow);
+
+        var result = await _orders.UpdateOneAsync(o => o.Id == orderId, update);
+        return result.MatchedCount > 0;
+    }
+
     public async Task<bool> AddRefundedAmountAsync(string orderId, decimal amount)
     {
         var update = Builders<Order>.Update
@@ -740,6 +778,15 @@ public class OrderService(IMongoDbService db)
                 : settled > 0
                     ? "PartiallyPaid"
                     : "Pending";
+
+            // Money taken at the door stays "Collected" for good. A later return refund lowers
+            // what the order holds, and reading that as "PartiallyPaid" would tell the rider and
+            // the admin that the customer still owes something.
+            if (IsCashOnDelivery(order) &&
+                (order.CashCollected > 0 || string.Equals(order.PaymentStatus, "Collected", StringComparison.Ordinal)))
+            {
+                status = "Collected";
+            }
         }
 
         // An order the wallet paid for outright stops being one the moment real money goes through

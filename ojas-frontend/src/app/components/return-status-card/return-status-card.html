@@ -49,6 +49,13 @@
             ₹{{ r.refundedToSource | number: '1.2-2' }} sent back to how you paid — your bank
             usually takes 5–7 working days.
           }
+          @if ((r.refundedByHand ?? 0) > 0) {
+            @if (r.refundDestination === 'upi') {
+              ₹{{ r.refundedByHand | number: '1.2-2' }} sent by UPI to {{ r.upiId }}.
+            } @else {
+              ₹{{ r.refundedByHand | number: '1.2-2' }} handed back to you in cash.
+            }
+          }
           @if (r.refundQueued > 0) {
             ₹{{ r.refundQueued | number: '1.2-2' }} is still being processed; we will call you
             about it.
@@ -58,7 +65,17 @@
     } @else if (r.status === 'Requested' || r.status === 'Approved') {
       <p class="return-pending">
         <mat-icon>local_shipping</mat-icon>
-        We will call to arrange a free pickup. Keep the pack sealed until then.
+        @if (r.refundDestination === 'cash') {
+          We will call to arrange a free pickup, and hand ₹{{ r.refundAmount | number: '1.2-2' }}
+          back to you in cash then. Keep the pack sealed until then.
+        } @else {
+          We will call to arrange a free pickup. Keep the pack sealed until then.
+        }
+      </p>
+    } @else if (r.status === 'PickedUp' && r.refundDestination === 'upi') {
+      <p class="return-pending">
+        <mat-icon>qr_code_2</mat-icon>
+        We have the pack. Your refund is on its way to {{ r.upiId }} by UPI.
       </p>
     }
 
