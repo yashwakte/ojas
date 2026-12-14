@@ -32,8 +32,15 @@ public class AuthService
     // Staff are tighter on both counts. An admin session reads every customer's data and can change
     // prices; a delivery session sees addresses and phone numbers. Those live on phones that get
     // shared, lost and left unlocked, so one sign-in covers a shift and a day at the outside.
-    private static readonly TimeSpan CustomerIdleWindow = TimeSpan.FromHours(24);
-    private static readonly TimeSpan CustomerAbsoluteSessionLifetime = TimeSpan.FromDays(7);
+    //
+    // Customers were on 24 hours idle and 7 days absolute until 2026-12-14, which signed out anyone
+    // who came back the next day - a second ad, a reminder to reorder - and dropped them on the
+    // login page. A customer who checked out by text code may have no password at all, so that
+    // meant paying for another code to see their own order. Shops of this kind keep customers
+    // signed in for weeks; rotation and reuse detection (below) are what protect a long-lived
+    // refresh token, not a short life.
+    private static readonly TimeSpan CustomerIdleWindow = TimeSpan.FromDays(30);
+    private static readonly TimeSpan CustomerAbsoluteSessionLifetime = TimeSpan.FromDays(90);
     private static readonly TimeSpan StaffIdleWindow = TimeSpan.FromHours(8);
     private static readonly TimeSpan StaffAbsoluteSessionLifetime = TimeSpan.FromHours(24);
 
@@ -185,8 +192,8 @@ public class AuthService
 
     /// <summary>
     /// Everything about a phone sign-in that can be settled before a text code is spent on it:
-    /// a staff number, and - for a number with no account yet - a missing name, email or password,
-    /// or an email that already belongs to someone else. Returns null when the sign-in may go ahead.
+    /// a staff number, and - for a number with no account yet - a missing name or email, a password
+    /// too short to keep, or an email that already belongs to someone else. Returns null when the sign-in may go ahead.
     ///
     /// Only ever consulted once the number has been proved - see AuthController.PhoneSignIn. Its
     /// answers say whether the number and the email have accounts, which is nobody's business but
@@ -212,11 +219,14 @@ public class AuthService
                 Message: "Please enter your name and a valid email address.");
         }
 
-        // The same rule as the registration page - this is the same account being opened.
-        if ((password ?? string.Empty).Length < MinPasswordLength)
+        // Optional at checkout since 2026-12-14: the verified number is what proves the account, and
+        // a 10-character password was one more thing standing between a first-time customer and
+        // their order. A password given must still meet the registration page's rule. Without one
+        // the customer signs in again by checking out, or sets one from "Forgot password" by email.
+        if (!string.IsNullOrEmpty(password) && password.Length < MinPasswordLength)
         {
             return new PhoneSignInResult(PhoneSignInOutcome.DetailsRequired,
-                Message: $"Please choose a password of at least {MinPasswordLength} characters.");
+                Message: $"Please choose a password of at least {MinPasswordLength} characters, or leave it empty.");
         }
 
         if (await EmailExistsAsync(normalizedEmail))
@@ -302,9 +312,10 @@ public class AuthService
     /// ever verified is replaced by the one typed now. Otherwise anyone could pre-register a stranger's number, wait for them to shop, and
     /// then sign into their orders and addresses with the password they chose.</para>
     ///
-    /// <para><b>New number.</b> An account is created from the name, email and password given,
-    /// with the phone verified and the email not. The customer can confirm the email whenever they
-    /// like, and sign in with the password next time without spending a text code.</para>
+    /// <para><b>New number.</b> An account is created from the name and email given, and the
+    /// password if they chose one, with the phone verified and the email not. The customer can
+    /// confirm the email whenever they like, and with a password sign in next time without
+    /// spending a text code.</para>
     /// </summary>
     public async Task<PhoneSignInResult> SignInWithVerifiedPhoneAsync(
         string phone, string? fullName, string? email, string? password)
@@ -335,7 +346,8 @@ public class AuthService
             FullName = fullName!.Trim(),
             Email = NormalizeEmail(email!),
             Phone = NormalizePhone(phone),
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            // Empty means "no password yet" - the password login refuses it like a wrong one.
+            PasswordHash = string.IsNullOrEmpty(password) ? string.Empty : BCrypt.Net.BCrypt.HashPassword(password),
             Role = UserRoles.Customer,
             IsPhoneVerified = true,
             IsEmailVerified = false,

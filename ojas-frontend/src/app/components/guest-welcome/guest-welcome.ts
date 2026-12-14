@@ -90,11 +90,15 @@ export class GuestWelcome {
     this.close();
   }
 
+  /**
+   * Only on the home page. A visitor from an ad lands on the product or offer the ad was about, and
+   * a modal covering it was the first thing they saw - one more thing between them and the button
+   * they came to press. The home page is the one place a greeting is not in the way of anything.
+   */
   private shouldGreet(): boolean {
     if (this.auth.isLoggedIn()) return false;
     if (!this.welcome.isFirstVisit()) return false;
-    const url = this.router.url;
-    return !url.startsWith('/login') && !url.startsWith('/register');
+    return this.router.url.split(/[?#]/)[0] === '/';
   }
 
   private reveal(): void {

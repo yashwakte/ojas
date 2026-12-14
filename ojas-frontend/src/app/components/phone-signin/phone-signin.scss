@@ -300,3 +300,17 @@
     animation: none;
   }
 }
+
+.ps-optional {
+  font-weight: 400;
+  color: var(--ojas-text-light);
+}
+
+.ps-add-password {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  font-size: 0.85rem;
+}

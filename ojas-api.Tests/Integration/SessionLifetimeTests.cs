@@ -42,14 +42,15 @@ public class SessionLifetimeTests : IDisposable
     }
 
     [Fact]
-    public async Task CustomerSession_IdlesOutAfterADay()
+    public async Task CustomerSession_IdlesOutAfterThirtyDays()
     {
         using var client = _factory.CreateClient();
         var (auth, _) = await client.RegisterAsync();
 
         var token = await NewestTokenAsync(auth.Id);
 
-        (token.ExpiresAt - DateTime.UtcNow).TotalHours.ShouldBeInRange(23.5, 24);
+        // Thirty days since 2026-12-14 (was one): a customer back next week is still signed in.
+        (token.ExpiresAt - DateTime.UtcNow).TotalDays.ShouldBeInRange(29.9, 30);
         token.FamilyStartedAt.ShouldNotBeNull();
     }
 
@@ -122,9 +123,9 @@ public class SessionLifetimeTests : IDisposable
 
         var original = await NewestTokenAsync(auth.Id);
 
-        // Pretend this sign-in happened six and a half days ago. The idle window would happily
-        // hand out another full day; the ceiling is what must win.
-        var signedInAt = DateTime.UtcNow.AddDays(-6.5);
+        // Pretend this sign-in happened eighty-nine and a half days ago. The idle window would
+        // happily hand out another thirty; the ninety-day ceiling is what must win.
+        var signedInAt = DateTime.UtcNow.AddDays(-89.5);
         await _factory.SeedAsync(async db =>
         {
             await db.RefreshTokens.UpdateOneAsync(
@@ -137,7 +138,7 @@ public class SessionLifetimeTests : IDisposable
 
         var successor = await NewestTokenAsync(auth.Id);
         successor.FamilyStartedAt!.Value.ShouldBe(signedInAt, TimeSpan.FromSeconds(2));
-        // Half a day of headroom left out of seven, not a fresh twenty-four hours.
+        // Half a day of headroom left out of ninety, not a fresh thirty days.
         (successor.ExpiresAt - DateTime.UtcNow).TotalHours.ShouldBeLessThan(13);
     }
 
@@ -155,7 +156,7 @@ public class SessionLifetimeTests : IDisposable
             await db.RefreshTokens.UpdateOneAsync(
                 r => r.TokenHash == original.TokenHash,
                 Builders<RefreshToken>.Update
-                    .Set(r => r.FamilyStartedAt, DateTime.UtcNow.AddDays(-8))
+                    .Set(r => r.FamilyStartedAt, DateTime.UtcNow.AddDays(-91))
                     .Set(r => r.ExpiresAt, DateTime.UtcNow.AddDays(10)));
         });
 
@@ -218,6 +219,6 @@ public class SessionLifetimeTests : IDisposable
 
         var successor = await NewestTokenAsync(auth.Id);
         successor.FamilyStartedAt.ShouldNotBeNull();
-        (successor.ExpiresAt - DateTime.UtcNow).TotalHours.ShouldBeInRange(23.5, 24);
+        (successor.ExpiresAt - DateTime.UtcNow).TotalDays.ShouldBeInRange(29.9, 30);
     }
 }

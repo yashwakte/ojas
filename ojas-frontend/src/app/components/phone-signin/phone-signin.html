@@ -116,7 +116,7 @@
   <form class="ps-form ps-reveal" (ngSubmit)="createAccount()" novalidate>
     <p class="ps-sent">
       <mat-icon inline="true">verified</mat-icon>
-      <span><strong>+91 {{ phone() }}</strong> is verified. Create your Ojas account to continue.</span>
+      <span><strong>+91 {{ phone() }}</strong> is verified. Just your name and email, and you're in.</span>
     </p>
 
     <div class="ps-field">
@@ -162,35 +162,41 @@
       }
     </div>
 
-    <div class="ps-field">
-      <label for="psPassword">Password</label>
-      <div class="ps-password">
-        <input
-          id="psPassword"
-          name="password"
-          autocomplete="new-password"
-          [type]="hidePassword() ? 'password' : 'text'"
-          [placeholder]="'Min ' + minPasswordLength + ' characters'"
-          [ngModel]="password()"
-          (ngModelChange)="password.set($event)"
-          (blur)="passwordTouched.set(true)"
-          [attr.aria-invalid]="passwordTouched() && !passwordValid() ? 'true' : null"
-        />
-        <button
-          type="button"
-          class="ps-eye"
-          (click)="hidePassword.set(!hidePassword())"
-          [attr.aria-label]="hidePassword() ? 'Show password' : 'Hide password'"
-        >
-          <mat-icon>{{ hidePassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
-        </button>
+    @if (showPassword()) {
+      <div class="ps-field ps-reveal">
+        <label for="psPassword">Password <span class="ps-optional">(optional)</span></label>
+        <div class="ps-password">
+          <input
+            id="psPassword"
+            name="password"
+            autocomplete="new-password"
+            [type]="hidePassword() ? 'password' : 'text'"
+            [placeholder]="'Min ' + minPasswordLength + ' characters'"
+            [ngModel]="password()"
+            (ngModelChange)="password.set($event)"
+            (blur)="passwordTouched.set(true)"
+            [attr.aria-invalid]="passwordTouched() && !passwordValid() ? 'true' : null"
+          />
+          <button
+            type="button"
+            class="ps-eye"
+            (click)="hidePassword.set(!hidePassword())"
+            [attr.aria-label]="hidePassword() ? 'Show password' : 'Hide password'"
+          >
+            <mat-icon>{{ hidePassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
+          </button>
+        </div>
+        @if (passwordTouched() && !passwordValid()) {
+          <p class="ps-field-error">At least {{ minPasswordLength }} characters, or leave it empty.</p>
+        } @else {
+          <p class="ps-hint">Lets you sign in without a code next time.</p>
+        }
       </div>
-      @if (passwordTouched() && !passwordValid()) {
-        <p class="ps-field-error">Password must be at least {{ minPasswordLength }} characters.</p>
-      } @else {
-        <p class="ps-hint">Sign in with your mobile number and this password next time.</p>
-      }
-    </div>
+    } @else {
+      <button type="button" class="ps-link ps-add-password" (click)="showPassword.set(true)">
+        <mat-icon inline="true">key</mat-icon> Set a password (optional)
+      </button>
+    }
 
     @if (error()) {
       <div class="ps-error" role="alert">
@@ -204,8 +210,8 @@
         <mat-spinner diameter="20"></mat-spinner>
         Creating your account…
       } @else {
-        <mat-icon>person_add</mat-icon>
-        Create account &amp; continue
+        <mat-icon>arrow_forward</mat-icon>
+        Continue
       }
     </button>
   </form>

@@ -189,7 +189,7 @@ describe('AuthService', () => {
 
     expect(localStorage.getItem('ojas_user')).toBeNull();
     expect(service.user()).toBeNull();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/');
   });
 
   it('logout() still completes locally when the server call fails', () => {
@@ -205,7 +205,7 @@ describe('AuthService', () => {
 
     expect(localStorage.getItem('ojas_user')).toBeNull();
     expect(service.user()).toBeNull();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/');
   });
 
   it('logout() cancels the request when the server is too slow, so it cannot land later', () => {
@@ -227,7 +227,7 @@ describe('AuthService', () => {
     expect(call.cancelled).withContext('the abandoned request must be aborted').toBeTrue();
     // And the user is signed out locally regardless - a logout must never be deniable.
     expect(service.user()).toBeNull();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/');
   });
 
   it('syncSession() adopts a newer profile from the server without disturbing the session', () => {
@@ -434,7 +434,9 @@ describe('AuthService', () => {
     expect(reloadPage).not.toHaveBeenCalled();
     expect(service.sessionChange()).toBeNull();
     expect(service.user()).toBeNull();
-    expect(navigate).toHaveBeenCalledWith('/login');
+    // A customer stays on the page they were on - here the home page - rather than being sent
+    // to sign in. See the leaveEndedSession tests below.
+    expect(navigate).not.toHaveBeenCalled();
     expect(sessionStorage.getItem('ojas_resync_streak')).toBeNull();
   });
 
@@ -491,7 +493,8 @@ describe('AuthService', () => {
     expect(localStorage.getItem('ojas_user')).toBeNull();
 
     jasmine.clock().tick(SESSION_SWITCH_NOTICE_MS);
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+    // A customer on a public page stays on it, signed out.
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
     expect(service.sessionChange()).toBeNull();
     // Signing out is not a resync - the app is not rebuilt, it just leaves.
     expect(reloadPage).not.toHaveBeenCalled();
@@ -564,6 +567,38 @@ describe('AuthService', () => {
       .flush('refused', { status, statusText: 'Refused' });
   }
 
+  it('a customer whose session ends on an account-only page goes home, not to sign in', () => {
+    setup();
+    service.saveAuth(authResponse);
+    spyOnProperty(router, 'url', 'get').and.returnValue('/my-orders?order=o1');
+    spyOn(router, 'navigateByUrl');
+
+    failRefresh(401);
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('staff whose session ends go to the sign-in screen they work from', () => {
+    setup();
+    service.saveAuth({ ...authResponse, role: 'admin' });
+    spyOn(router, 'navigateByUrl');
+
+    failRefresh(401);
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+  });
+
+  it('staff sign out to the sign-in screen; customers back to the shop', () => {
+    setup();
+    service.saveAuth({ ...authResponse, role: 'delivery' });
+    spyOn(router, 'navigateByUrl');
+
+    service.logout();
+    httpMock.expectOne(`${environment.apiUrl}/auth/logout`).flush('');
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+  });
+
   it('a refused refresh ends the session here without asking the server to log out', () => {
     setup();
     service.saveAuth(authResponse);
@@ -577,7 +612,9 @@ describe('AuthService', () => {
     httpMock.expectNone(`${environment.apiUrl}/auth/logout`);
     expect(service.user()).toBeNull();
     expect(localStorage.getItem('ojas_user')).toBeNull();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+    // Left where they were: the shop works signed out, and a sign-in form in place of the
+    // product they were looking at was the first thing a returning visitor saw.
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
   });
 
   it('a refused refresh moves onto the account another tab has since signed into', () => {

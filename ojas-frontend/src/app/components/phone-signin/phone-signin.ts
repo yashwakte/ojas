@@ -22,7 +22,7 @@ import { PhoneSignInRequest, PhoneSignInResponse } from '../../models/interfaces
 
 const PHONE_PATTERN = /^[6-9]\d{9}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-/** The registration page's rule - this opens the same kind of account. */
+/** The registration page's rule, for a customer who chooses to set one here. */
 const MIN_PASSWORD_LENGTH = 10;
 const RESEND_COOLDOWN_SECONDS = 30;
 /** Generous for the same reason as login's: a cold API instance can take a while to answer. */
@@ -30,8 +30,12 @@ const REQUEST_TIMEOUT_MS = AUTH_REQUEST_TIMEOUT_MS;
 
 /**
  * Step one of checkout for a customer who is not signed in: the mobile number, a text code to
- * prove it is theirs, and - only for a number with no Ojas account - the registration page's
- * name, email and password.
+ * prove it is theirs, and - only for a number with no Ojas account - a name and an email.
+ *
+ * A password is optional and folded away (since 2026-12-14): the verified number already proves
+ * the account, and a ten-character password was one more thing between a first-time customer and
+ * their order. Without one they sign in again by checking out, or set one later from "Forgot
+ * password".
  *
  * Nothing says whether a number has an account until its code is verified. Asking first let
  * anyone test any number (and any email) against the customer list, so the page now learns it
@@ -74,6 +78,8 @@ export class PhoneSignIn implements OnDestroy {
   protected readonly email = signal('');
   protected readonly password = signal('');
   protected readonly hidePassword = signal(true);
+  /** The optional password field is folded away until asked for. */
+  protected readonly showPassword = signal(false);
   protected readonly minPasswordLength = MIN_PASSWORD_LENGTH;
   protected code = '';
 
@@ -91,7 +97,10 @@ export class PhoneSignIn implements OnDestroy {
   protected readonly phoneValid = computed(() => PHONE_PATTERN.test(this.phone()));
   protected readonly nameValid = computed(() => this.fullName().trim().length >= 2);
   protected readonly emailValid = computed(() => EMAIL_PATTERN.test(this.email().trim()));
-  protected readonly passwordValid = computed(() => this.password().length >= MIN_PASSWORD_LENGTH);
+  /** Empty is fine - only a password actually given has to be long enough to keep. */
+  protected readonly passwordValid = computed(
+    () => this.password().length === 0 || this.password().length >= MIN_PASSWORD_LENGTH,
+  );
 
   protected readonly canSend = computed(() => !this.busy() && this.phoneValid() && this.widgetReady());
 
@@ -188,7 +197,8 @@ export class PhoneSignIn implements OnDestroy {
       phone: this.phone(),
       fullName: this.fullName().trim(),
       email: this.email().trim().toLowerCase(),
-      password: this.password(),
+      // Left out altogether when empty: the API reads "no password" as "none yet".
+      ...(this.password() ? { password: this.password() } : {}),
     });
   }
 

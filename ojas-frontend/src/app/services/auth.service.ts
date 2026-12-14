@@ -60,6 +60,9 @@ const LOGOUT_TIMEOUT_MS = 6000;
  */
 const MAX_CONSECUTIVE_RESYNCS = 3;
 
+/** Pages that are only an account's own data - nothing to show once the session has ended. */
+const ACCOUNT_ONLY_PATHS = ['/profile', '/my-orders', '/wallet', '/admin', '/delivery'];
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly apiUrl = `${environment.apiUrl}/auth`;
@@ -297,8 +300,9 @@ export class AuthService {
       this.clearResyncStreak();
       this.resyncing = false;
       this._sessionChange.set(null);
+      const wasStaff = this.isStaff();
       this.clearLocalSession();
-      this.router.navigateByUrl('/login');
+      this.leaveEndedSession(wasStaff);
       return;
     }
 
@@ -352,11 +356,12 @@ export class AuthService {
   private abandonSession(): void {
     this.resyncing = true;
     this._sessionChange.set({ kind: 'signed-out' });
+    const wasStaff = this.isStaff();
     this.clearLocalSession();
     this.rearmResync(() => {
       this._sessionChange.set(null);
       this.resyncing = false;
-      this.router.navigateByUrl('/login');
+      this.leaveEndedSession(wasStaff);
     });
   }
 
@@ -521,8 +526,9 @@ export class AuthService {
       return;
     }
 
+    const wasStaff = this.isStaff();
     this.clearLocalSession();
-    this.router.navigateByUrl('/login');
+    this.leaveEndedSession(wasStaff);
   }
 
   createStaff(request: CreateStaffRequest) {
@@ -577,8 +583,37 @@ export class AuthService {
 
   private finishLogout(): void {
     this.loggingOut = false;
+    const wasStaff = this.isStaff();
     this.clearLocalSession();
-    this.router.navigateByUrl('/login');
+    // Staff sign out to the sign-in screen they work from; a customer back to the shop.
+    this.router.navigateByUrl(wasStaff ? '/login' : '/');
+  }
+
+  private isStaff(): boolean {
+    const role = this._user()?.role;
+    return role === 'admin' || role === 'delivery';
+  }
+
+  /**
+   * Where the visitor goes when their session ends without them asking - it expired, another tab
+   * signed out, or the resync loop gave up.
+   *
+   * Staff go to the sign-in screen: every page they use needs an account. A customer stays where
+   * they were. Home, the shop, a product, the cart and checkout all work signed out, and the
+   * customer who came back to an open tab after a day was being thrown onto a sign-in form in
+   * place of the product they were looking at - the first thing an ad visitor saw on a second
+   * visit was "Sign in". Only a page that is nothing but their account (orders, wallet, profile)
+   * sends them home instead, because it has nothing left to show.
+   */
+  private leaveEndedSession(wasStaff: boolean): void {
+    if (wasStaff) {
+      this.router.navigateByUrl('/login');
+      return;
+    }
+    const path = this.router.url.split(/[?#]/)[0];
+    if (ACCOUNT_ONLY_PATHS.some((p) => path === p || path.startsWith(`${p}/`))) {
+      this.router.navigateByUrl('/');
+    }
   }
 
   private clearLocalSession(): void {

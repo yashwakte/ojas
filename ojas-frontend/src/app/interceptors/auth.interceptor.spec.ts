@@ -158,7 +158,8 @@ describe('authInterceptor', () => {
     httpMock.expectNone(`${environment.apiUrl}/auth/logout`);
     expect(auth.user()).toBeNull();
     expect(localStorage.getItem('ojas_user')).toBeNull();
-    expect(navigate).toHaveBeenCalledWith('/login');
+    // A customer on a public page stays on it, signed out, rather than being sent to sign in.
+    expect(navigate).not.toHaveBeenCalled();
     expect(errorStatus).toBe(401);
   });
 

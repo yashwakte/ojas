@@ -86,10 +86,11 @@ public class PhoneSignInTests : IDisposable
         login.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    /// <summary>A password is optional at checkout since 2026-12-14, but one that is given must
+    /// still be long enough to keep.</summary>
     [Theory]
-    [InlineData(null)]
     [InlineData("short")]
-    public async Task ANewNumber_WithoutAProperPassword_IsRefused_AndFixedWithoutASecondCode(string? password)
+    public async Task ANewNumber_WithATooShortPassword_IsRefused_AndFixedWithoutASecondCode(string? password)
     {
         using var client = _factory.CreateClient();
         var phone = GeneratePhone();
@@ -119,6 +120,28 @@ public class PhoneSignInTests : IDisposable
         body.Session.Id.ShouldBe(existing.Id);
         body.Session.FullName.ShouldBe("Priya Sharma");
         body.Session.Email.ShouldBe(existing.Email);
+    }
+
+    [Fact]
+    public async Task ANewNumber_WithNoPassword_IsCreated_AndCannotBeSignedIntoWithAPassword()
+    {
+        using var client = _factory.CreateClient();
+        var phone = GeneratePhone();
+        var email = NewEmail();
+
+        var created = await SignInAsync(client, phone, fullName: "Sneha", email: email, password: null);
+
+        created.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var user = await FindUserAsync(phone);
+        user.ShouldNotBeNull();
+        user.PasswordHash.ShouldBeEmpty();
+        user.IsPhoneVerified.ShouldBeTrue();
+
+        // No password means nothing a guess could match - not an empty one that anything matches.
+        using var other = _factory.CreateClient();
+        var login = await other.PostAsJsonAsync(
+            "/api/auth/login", new LoginRequest(phone, "", "test-turnstile-token"));
+        login.StatusCode.ShouldNotBe(HttpStatusCode.OK);
     }
 
     /// <summary>The checkout flow as the page now runs it: the number alone, proved by its code;
