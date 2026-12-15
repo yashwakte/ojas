@@ -75,6 +75,8 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   private accuracyCircle: L.Circle | null = null;
   private readonly searchInput = new Subject<string>();
   private readonly centerSettled = new Subject<{ lat: number; lng: number }>();
+  private startFrame: number | null = null;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private deliveryCharges: DeliveryChargesService,
@@ -126,11 +128,29 @@ export class MapPicker implements AfterViewInit, OnDestroy {
     this.searchResults.set([]);
   }
 
+  /**
+   * The map is built one frame after the page around it has painted, never inside that first
+   * render. Leaflet measures its box as it starts, which forces the browser to lay out the whole
+   * new page early - on a mid-range phone that alone held checkout off the screen for most of a
+   * second after "Proceed to Checkout". Now the page appears at once and the map fills its
+   * (already reserved) box a moment later.
+   */
   ngAfterViewInit(): void {
-    const startLat = this.initialLat ?? DEFAULT_LAT;
-    const startLng = this.initialLng ?? DEFAULT_LNG;
-    this.centerLat = startLat;
-    this.centerLng = startLng;
+    // The centre is known now, so a pin confirmed in the frame before the map exists is still right.
+    this.centerLat = this.initialLat ?? DEFAULT_LAT;
+    this.centerLng = this.initialLng ?? DEFAULT_LNG;
+    this.startFrame = requestAnimationFrame(() => {
+      this.startFrame = null;
+      this.startTimer = setTimeout(() => {
+        this.startTimer = null;
+        this.createMap();
+      });
+    });
+  }
+
+  private createMap(): void {
+    const startLat = this.centerLat;
+    const startLng = this.centerLng;
 
     this.map = L.map(this.mapContainer.nativeElement, {
       center: [startLat, startLng],
@@ -158,6 +178,8 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.startFrame !== null) cancelAnimationFrame(this.startFrame);
+    if (this.startTimer) clearTimeout(this.startTimer);
     this.map?.remove();
     this.map = null;
     this.serviceAreaCircle = null;

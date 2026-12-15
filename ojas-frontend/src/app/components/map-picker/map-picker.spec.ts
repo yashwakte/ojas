@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { MapPicker } from './map-picker';
 
-describe('MapPicker', () => {
+describe('MapPicker', async () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [MapPicker],
@@ -13,16 +13,22 @@ describe('MapPicker', () => {
     return fixture;
   }
 
+  /** The map is built a frame after the first render (so the page around it paints first). */
+  function mapStarted(): Promise<void> {
+    return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+  }
+
   afterEach(() => {
     // Ensure any created Leaflet map instances don't leak between tests.
   });
 
-  it('should create and initialize the map at the default center when no initial lat/lng given', () => {
+  it('should create and initialize the map at the default center when no initial lat/lng given', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition').and.callFake((success: PositionCallback) => {
       // Don't resolve, simulate a pending geolocation request.
     });
     const fixture = create();
     fixture.detectChanges();
+    await mapStarted();
 
     expect(fixture.componentInstance).toBeTruthy();
     expect(fixture.componentInstance.centerLat).toBeCloseTo(18.5204, 3);
@@ -31,12 +37,13 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('uses the provided initialLat/initialLng and skips useCurrentLocation()', () => {
+  it('uses the provided initialLat/initialLng and skips useCurrentLocation()', async () => {
     const geoSpy = spyOn(navigator.geolocation, 'getCurrentPosition');
     const fixture = create();
     fixture.componentInstance.initialLat = 19.076;
     fixture.componentInstance.initialLng = 72.8777;
     fixture.detectChanges();
+    await mapStarted();
 
     expect(fixture.componentInstance.centerLat).toBeCloseTo(19.076, 3);
     expect(fixture.componentInstance.centerLng).toBeCloseTo(72.8777, 3);
@@ -45,7 +52,7 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('useCurrentLocation() success sets locating false and updates the map view', () => {
+  it('useCurrentLocation() success sets locating false and updates the map view', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition').and.callFake(
       (success: PositionCallback) => {
         success({
@@ -56,6 +63,7 @@ describe('MapPicker', () => {
     );
     const fixture = create();
     fixture.detectChanges();
+    await mapStarted();
 
     expect(fixture.componentInstance.locating()).toBeFalse();
     expect(fixture.componentInstance.locateError()).toBe('');
@@ -63,7 +71,7 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('useCurrentLocation() failure sets locateError and locating false', () => {
+  it('useCurrentLocation() failure sets locateError and locating false', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition').and.callFake(
       (_success: PositionCallback, error?: PositionErrorCallback) => {
         // A real GeolocationPositionError carries these constants; the component
@@ -79,6 +87,7 @@ describe('MapPicker', () => {
     );
     const fixture = create();
     fixture.detectChanges();
+    await mapStarted();
 
     expect(fixture.componentInstance.locating()).toBeFalse();
     expect(fixture.componentInstance.locateError()).toBe(
@@ -88,7 +97,7 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('useCurrentLocation() reports a vague fix differently from a denied one', () => {
+  it('useCurrentLocation() reports a vague fix differently from a denied one', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition').and.callFake(
       (_success: PositionCallback, error?: PositionErrorCallback) => {
         error?.({
@@ -102,6 +111,7 @@ describe('MapPicker', () => {
     );
     const fixture = create();
     fixture.detectChanges();
+    await mapStarted();
 
     expect(fixture.componentInstance.locateError()).toBe(
       'Could not get an accurate fix. Search for your area or pin it manually.',
@@ -110,11 +120,12 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('useCurrentLocation() sets an error when geolocation is unsupported', () => {
+  it('useCurrentLocation() sets an error when geolocation is unsupported', async () => {
     const fixture = create();
     fixture.componentInstance.initialLat = 19; // skip auto-locate in ngAfterViewInit
     fixture.componentInstance.initialLng = 72;
     fixture.detectChanges();
+    await mapStarted();
 
     const originalGeolocation = navigator.geolocation;
     Object.defineProperty(navigator, 'geolocation', { value: undefined, configurable: true });
@@ -127,12 +138,13 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('confirm() emits locationConfirmed with the current center', () => {
+  it('confirm() emits locationConfirmed with the current center', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition');
     const fixture = create();
     fixture.componentInstance.initialLat = 21;
     fixture.componentInstance.initialLng = 75;
     fixture.detectChanges();
+    await mapStarted();
 
     let emitted: { lat: number; lng: number; address?: string } | undefined;
     fixture.componentInstance.locationConfirmed.subscribe((v) => (emitted = v));
@@ -144,12 +156,13 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('cancel() emits cancelled', () => {
+  it('cancel() emits cancelled', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition');
     const fixture = create();
     fixture.componentInstance.initialLat = 21;
     fixture.componentInstance.initialLng = 75;
     fixture.detectChanges();
+    await mapStarted();
 
     let called = false;
     fixture.componentInstance.cancelled.subscribe(() => (called = true));
@@ -160,12 +173,29 @@ describe('MapPicker', () => {
     fixture.destroy();
   });
 
-  it('ngOnDestroy removes the underlying map', () => {
+  it('does not build the map inside the first render, so the page around it can paint first', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition');
     const fixture = create();
     fixture.componentInstance.initialLat = 21;
     fixture.componentInstance.initialLng = 75;
     fixture.detectChanges();
+
+    expect((fixture.componentInstance as any).map).toBeNull();
+    // Already pinned where it will open, so confirming in that frame is still right.
+    expect(fixture.componentInstance.centerLat).toBe(21);
+
+    await mapStarted();
+    expect((fixture.componentInstance as any).map).toBeTruthy();
+    fixture.destroy();
+  });
+
+  it('ngOnDestroy removes the underlying map', async () => {
+    spyOn(navigator.geolocation, 'getCurrentPosition');
+    const fixture = create();
+    fixture.componentInstance.initialLat = 21;
+    fixture.componentInstance.initialLng = 75;
+    fixture.detectChanges();
+    await mapStarted();
 
     const map = (fixture.componentInstance as any).map;
     expect(map).toBeTruthy();

@@ -217,7 +217,11 @@ export class AmbientScene {
     // A new page arranges the light its own way; the easing in the renderer makes that a slow
     // shift of colour rather than a cut.
     renderer.mood = moodForPath(path);
-    this.readScroll();
+    // On the next frame, not now. Reading the page's height here, while Angular is still putting
+    // the new page together, forced the browser to lay out a half-built page and then lay it out
+    // again once it was finished - the larger part of the pause after "Proceed to Checkout" on a
+    // phone. By the next frame the page is complete and the layout is one the paint needed anyway.
+    requestAnimationFrame(() => this.readScroll());
     this.zone.run(() => this.visible.set(!this.onStaffScreen));
     this.syncRunning();
   }
