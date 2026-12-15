@@ -189,6 +189,21 @@ describe('MapPicker', async () => {
     fixture.destroy();
   });
 
+  it('reports where the pin rests, for a page that prices delivery live', async () => {
+    spyOn(navigator.geolocation, 'getCurrentPosition');
+    const fixture = create();
+    fixture.componentInstance.initialLat = 21;
+    fixture.componentInstance.initialLng = 75;
+    const settled: { lat: number; lng: number }[] = [];
+    fixture.componentInstance.pinSettled.subscribe((p) => settled.push(p));
+    fixture.detectChanges();
+    await mapStarted();
+    await new Promise((r) => setTimeout(r, 300));
+
+    expect(settled).toEqual([{ lat: 21, lng: 75 }]);
+    fixture.destroy();
+  });
+
   it('ngOnDestroy removes the underlying map', async () => {
     spyOn(navigator.geolocation, 'getCurrentPosition');
     const fixture = create();

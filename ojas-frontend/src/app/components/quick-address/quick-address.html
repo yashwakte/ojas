@@ -7,6 +7,7 @@
     instructionText="Tap “Use current location”, or search your area, then drag the map so the pin sits on your door."
     confirmLabel="Confirm location"
     (locationConfirmed)="onPinned($event)"
+    (pinSettled)="pinMoved.emit($event)"
     (cancelled)="onMapCancelled()"
   />
 } @else {

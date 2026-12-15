@@ -60,6 +60,9 @@ export class QuickAddress {
 
   readonly submitted = output<QuickAddressValue>();
   readonly cancelled = output<void>();
+  /** The pin, every time it comes to rest - before anything is confirmed, so a page can show what
+   * delivery to that spot costs while the customer is still placing it and typing their flat. */
+  readonly pinMoved = output<{ lat: number; lng: number }>();
 
   protected readonly step = signal<'pin' | 'details'>('pin');
   protected readonly pin = signal<{ lat: number; lng: number; label: string } | null>(null);
@@ -85,6 +88,7 @@ export class QuickAddress {
 
   protected onPinned(location: { lat: number; lng: number; address?: string; parts?: AddressParts }): void {
     this.pin.set({ lat: location.lat, lng: location.lng, label: location.address ?? '' });
+    this.pinMoved.emit({ lat: location.lat, lng: location.lng });
 
     // Fill only what is still empty: moving the pin after typing must not wipe what they typed.
     const parts = location.parts;

@@ -370,9 +370,22 @@ export class Checkout implements OnInit {
     this.addingAddress.set(true);
   }
 
-  /** Back out of the form - only offered when there is an address to go back to. */
+  /** Back out of the form - only offered when there is an address to go back to. Its price comes
+   * back with it, in place of whatever spot the pin was being tried at. */
   cancelAddressChange(): void {
-    if (this.address()) this.addingAddress.set(false);
+    if (!this.address()) return;
+    this.addingAddress.set(false);
+    this.updateDeliveryEstimate();
+  }
+
+  /**
+   * The pin came to rest while the address is still being placed. Delivery is priced for that spot
+   * straight away, so the fee and the total are on screen while the customer is still dragging the
+   * map and typing their flat number - not only after "Deliver here".
+   */
+  onPinMoved(pin: { lat: number; lng: number }): void {
+    if (!this.addingAddress()) return;
+    this.quoteDelivery(pin.lat, pin.lng, null);
   }
 
   private setAddress(address: SavedAddress): void {
@@ -427,25 +440,37 @@ export class Checkout implements OnInit {
     return addr.latitude === 0 && addr.longitude === 0;
   }
 
+  /** Counts quote requests, so an answer that arrives after a newer question is thrown away - a pin
+   * dragged across town must end on the price for where it stopped, not wherever answered last. */
+  private quoteSeq = 0;
+
   private updateDeliveryEstimate(): void {
     const address = this.address();
     if (!address || this.isUnsetPin(address)) {
+      this.quoteSeq++;
       this.deliveryCharge.set(0);
       this.deliveryDistanceKm.set(null);
       this.outOfServiceArea.set(false);
+      this.deliveryLoading.set(false);
       return;
     }
 
-    this.deliveryLoading.set(true);
     // Priced the same way the order will be - by pincode, server-side, where the shop uses them.
+    this.quoteDelivery(
+      address.latitude,
+      address.longitude,
+      DeliveryChargesService.pincodeFrom(address.fullAddress),
+    );
+  }
+
+  private quoteDelivery(latitude: number, longitude: number, pincode: string | null): void {
+    const seq = ++this.quoteSeq;
+    this.deliveryLoading.set(true);
     this.deliveryChargesService
-      .previewCharge(
-        address.latitude,
-        address.longitude,
-        DeliveryChargesService.pincodeFrom(address.fullAddress),
-      )
+      .previewCharge(latitude, longitude, pincode)
       .subscribe({
         next: (result) => {
+          if (seq !== this.quoteSeq) return;
           this.deliveryCharge.set(result.charge);
           this.deliveryDistanceKm.set(result.distanceKm);
           this.freeDeliveryAbove.set(result.freeDeliveryAbove ?? FREE_DELIVERY_CART_THRESHOLD);
@@ -454,6 +479,7 @@ export class Checkout implements OnInit {
           this.deliveryLoading.set(false);
         },
         error: () => {
+          if (seq !== this.quoteSeq) return;
           this.deliveryCharge.set(0);
           this.deliveryDistanceKm.set(null);
           this.outOfServiceArea.set(false);

@@ -5,7 +5,15 @@ import { Cart } from './cart';
 import { CartService } from '../../services/cart.service';
 import { CheckoutService } from '../../services/checkout.service';
 import { AuthService } from '../../services/auth.service';
-import { CartItem, Product, effectivePrice } from '../../models/interfaces';
+import { DeliveryAddressService } from '../../services/delivery-address.service';
+import { DeliveryChargesService } from '../../services/delivery-charges.service';
+import {
+  CartItem,
+  DeliveryChargeCalculation,
+  Product,
+  SavedAddress,
+  effectivePrice,
+} from '../../models/interfaces';
 import { RETURN_WINDOW_DAYS } from '../../constants/business';
 
 describe('Cart', () => {
@@ -35,8 +43,26 @@ describe('Cart', () => {
   let cartServiceSpy: any;
   let checkoutServiceSpy: jasmine.SpyObj<CheckoutService>;
   let router: Router;
+  let selected: ReturnType<typeof signal<SavedAddress | null>>;
+  let quote: ReturnType<typeof signal<DeliveryChargeCalculation | null>>;
+  let deliveryAddressStub: {
+    selected: () => SavedAddress | null;
+    quote: () => DeliveryChargeCalculation | null;
+    quoteLoading: () => boolean;
+    outOfServiceArea: () => boolean;
+    openPicker: jasmine.Spy;
+  };
 
   beforeEach(() => {
+    selected = signal<SavedAddress | null>(null);
+    quote = signal<DeliveryChargeCalculation | null>(null);
+    deliveryAddressStub = {
+      selected,
+      quote,
+      quoteLoading: () => false,
+      outOfServiceArea: () => quote()?.isServiceable === false,
+      openPicker: jasmine.createSpy('openPicker'),
+    };
     items = signal<CartItem[]>([
       { product, quantity: 2 },
       { product: product2, quantity: 1 },
@@ -56,6 +82,8 @@ describe('Cart', () => {
         { provide: CheckoutService, useValue: checkoutServiceSpy },
         // The template shows a guest-checkout hint, so isLoggedIn must exist.
         { provide: AuthService, useValue: { isLoggedIn: () => true } },
+        { provide: DeliveryAddressService, useValue: deliveryAddressStub },
+        { provide: DeliveryChargesService, useValue: { config: () => null } },
       ],
     });
     router = TestBed.inject(Router);
@@ -66,6 +94,71 @@ describe('Cart', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  describe('delivery, live in the cart', () => {
+    const home: SavedAddress = {
+      label: 'Home',
+      phone: '9876543210',
+      fullAddress: 'Flat 1, Kothrud, Pune, Maharashtra - 411038',
+      latitude: 18.5,
+      longitude: 73.8,
+      isDefault: true,
+    };
+    const band = (charge: number, freeDeliveryAbove: number): DeliveryChargeCalculation => ({
+      distanceKm: 7,
+      charge,
+      isFree: charge === 0,
+      isServiceable: true,
+      maxRadiusKm: 25,
+      freeDeliveryAbove,
+    });
+    const summary = (f: ReturnType<typeof create>) =>
+      (f.nativeElement.querySelector('.summary-card').textContent as string).replace(/\s+/g, ' ');
+
+    it('asks for an address, and totals the items alone, while there is none', () => {
+      const fixture = create();
+      expect(summary(fixture)).toContain('Add address');
+      // 2 x 100 + 50
+      expect(fixture.componentInstance.grandTotal()).toBe(250);
+
+      (fixture.nativeElement.querySelector('.delivery-link') as HTMLButtonElement).click();
+      expect(deliveryAddressStub.openPicker).toHaveBeenCalled();
+    });
+
+    it("adds the address's delivery charge to the total, and says how far free delivery is", () => {
+      selected.set(home);
+      quote.set(band(40, 349));
+      const fixture = create();
+
+      expect(fixture.componentInstance.deliveryCharge()).toBe(40);
+      expect(fixture.componentInstance.grandTotal()).toBe(290);
+      expect(summary(fixture)).toContain('To Home · 7.0 km');
+      expect(summary(fixture)).toContain('Add ₹99.00 more to get FREE delivery');
+      expect(fixture.nativeElement.querySelector('.cart-bar').textContent).toContain('incl. ₹40 delivery');
+    });
+
+    it('waives it once the selected items clear the line, and follows the selection live', () => {
+      selected.set(home);
+      quote.set(band(40, 199));
+      const fixture = create();
+      expect(fixture.componentInstance.deliveryCharge()).toBe(0);
+      expect(summary(fixture)).toContain('FREE');
+
+      // Unticking the ₹200 line leaves ₹50 - under the line, so delivery is charged again.
+      fixture.componentInstance.toggleSelection('p1', { target: { checked: false } } as unknown as Event);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.deliveryCharge()).toBe(40);
+      expect(fixture.componentInstance.grandTotal()).toBe(90);
+    });
+
+    it('says plainly when the address is outside the delivery area', () => {
+      selected.set(home);
+      quote.set({ ...band(0, 0), isServiceable: false });
+      const fixture = create();
+      expect(summary(fixture)).toContain('Outside our area');
+      expect(fixture.componentInstance.grandTotal()).toBe(250);
+    });
+  });
 
   it('states the returns window in the promise block, linked to the policy page', () => {
     const text = create().nativeElement.querySelector('.cart-promise').textContent;

@@ -44,7 +44,7 @@ export class DeliveryAddressService {
         this._selected.set(stored);
         this._prompted.set(this.readPrompted(null));
         if (stored) this.refreshQuote(stored);
-        else this._quote.set(null);
+        else this.dropQuote();
         return;
       }
 
@@ -83,8 +83,31 @@ export class DeliveryAddressService {
       } else {
         this._selected.set(null);
         this._prompted.set(this.readPrompted(userId));
-        this._quote.set(null);
+        this.dropQuote();
+        this.adoptAccountAddress(userId);
       }
+    });
+  }
+
+  /**
+   * Signed in on a device that has no address remembered for this account - a new phone, a cleared
+   * browser, or the first visit after signing up elsewhere. The account's own default address is
+   * picked up, so the cart and product pages price delivery straight away instead of only at
+   * checkout. Never overrides an address chosen in the meantime.
+   */
+  private adoptAccountAddress(userId: string): void {
+    this.users.getProfile().subscribe({
+      next: (profile) => {
+        if (this.auth.user()?.id !== userId || this._selected()) return;
+        const saved = (profile.savedAddresses ?? []).filter((a) => a.latitude !== 0 || a.longitude !== 0);
+        const address = saved.find((a) => a.isDefault) ?? saved[0];
+        if (!address) return;
+        this._selected.set(address);
+        this._prompted.set(true);
+        this.persist();
+        this.refreshQuote(address);
+      },
+      error: () => {},
     });
   }
 
@@ -107,7 +130,7 @@ export class DeliveryAddressService {
 
   clear(): void {
     this._selected.set(null);
-    this._quote.set(null);
+    this.dropQuote();
     localStorage.removeItem(this.keyFor(this.auth.user()?.id ?? null));
   }
 
@@ -117,7 +140,12 @@ export class DeliveryAddressService {
     localStorage.setItem(this.promptKeyFor(this.auth.user()?.id ?? null), '1');
   }
 
+  /** Only the latest question's answer is kept - picking two addresses quickly must end on the
+   * second one's price, whichever reply arrives last. */
+  private quoteSeq = 0;
+
   private refreshQuote(address: SavedAddress): void {
+    const seq = ++this.quoteSeq;
     this._quoteLoading.set(true);
     this.deliveryCharges
       .previewCharge(
@@ -127,14 +155,23 @@ export class DeliveryAddressService {
       )
       .subscribe({
       next: (quote) => {
+        if (seq !== this.quoteSeq) return;
         this._quote.set(quote);
         this._quoteLoading.set(false);
       },
       error: () => {
+        if (seq !== this.quoteSeq) return;
         this._quote.set(null);
         this._quoteLoading.set(false);
       },
     });
+  }
+
+  /** No address, so no price - and any answer still on its way is for an address no longer chosen. */
+  private dropQuote(): void {
+    this.quoteSeq++;
+    this._quote.set(null);
+    this._quoteLoading.set(false);
   }
 
   private persist(): void {

@@ -430,6 +430,41 @@
   }
 }
 
+/* Under the address form while the pin is being placed. The line keeps its height when empty so
+   nothing below it jumps the moment the first price lands. */
+.live-quote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 2.25rem;
+  margin: 10px 0 0;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--ojas-orange-bg);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ojas-text);
+
+  &:empty {
+    background: transparent;
+  }
+
+  mat-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+
+  .quote-free {
+    color: #15803d;
+  }
+
+  .quote-bad {
+    color: #b91c1c;
+  }
+}
+
 .selected-addr-card .addr-chip-warning {
   display: flex;
   align-items: center;

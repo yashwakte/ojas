@@ -51,6 +51,8 @@ export class MapPicker implements AfterViewInit, OnDestroy {
     parts?: AddressParts;
   }>();
   @Output() cancelled = new EventEmitter<void>();
+  /** Where the pin rests once the map stops moving - for a caller that prices delivery live. */
+  @Output() pinSettled = new EventEmitter<{ lat: number; lng: number }>();
 
   @ViewChild('mapContainer', { static: true }) mapContainer!: ElementRef<HTMLDivElement>;
 
@@ -106,6 +108,15 @@ export class MapPicker implements AfterViewInit, OnDestroy {
         this.resolvedParts = parts;
         this.resolvedAddress.set(parts?.label ?? '');
       });
+
+    // Sooner than the address lookup: the delivery price is the one thing a customer waits for.
+    this.centerSettled
+      .pipe(
+        debounceTime(250),
+        distinctUntilChanged((a, b) => a.lat === b.lat && a.lng === b.lng),
+        takeUntilDestroyed(),
+      )
+      .subscribe((center) => this.pinSettled.emit(center));
   }
 
   onSearchInput(): void {
@@ -172,7 +183,9 @@ export class MapPicker implements AfterViewInit, OnDestroy {
     this.drawServiceArea();
     this.evaluateServiceArea();
 
-    if (!this.initialLat) {
+    if (this.initialLat) {
+      this.centerSettled.next({ lat: startLat, lng: startLng });
+    } else {
       this.useCurrentLocation();
     }
   }

@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, computed, effect, untracked } from '@angular/core';
+import { Component, OnInit, signal, computed, effect, inject, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { DecimalPipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
@@ -6,8 +6,16 @@ import { QuantitySheet } from '../../components/quantity-sheet/quantity-sheet';
 import { CartService } from '../../services/cart.service';
 import { CheckoutService } from '../../services/checkout.service';
 import { AuthService } from '../../services/auth.service';
+import { DeliveryAddressService } from '../../services/delivery-address.service';
+import { DeliveryChargesService } from '../../services/delivery-charges.service';
 import { Product, deliveryBetweenLabel, effectivePrice } from '../../models/interfaces';
-import { roundMoney } from '../../constants/pricing';
+import {
+  FREE_DELIVERY_CART_THRESHOLD,
+  freeDeliveryNudgeFor,
+  lowestFreeDeliveryThreshold,
+  qualifiesForFreeDelivery,
+  roundMoney,
+} from '../../constants/pricing';
 import { RETURN_WINDOW_DAYS } from '../../constants/business';
 import { thumbnailPackShot } from '../../constants/pack-shots';
 
@@ -81,6 +89,36 @@ export class Cart implements OnInit {
         .reduce((sum, i) => sum + effectivePrice(i.product) * i.quantity, 0),
     ),
   );
+
+  // --- Delivery, live: the address the customer is shopping against (picked in the header, at a
+  // previous checkout, or on a product page) is priced here too, so the cart's total is the real
+  // one and the free-delivery line is named before checkout rather than discovered there.
+  readonly deliveryAddress = inject(DeliveryAddressService);
+  private readonly deliveryCharges = inject(DeliveryChargesService);
+
+  /** Delivery for the selected items to the chosen address, after the free-delivery waiver - null
+   * while there is no quote (no address yet, still asking, or outside the area). */
+  readonly deliveryCharge = computed<number | null>(() => {
+    const quote = this.deliveryAddress.quote();
+    if (!quote || !quote.isServiceable || this.deliveryAddress.quoteLoading()) return null;
+    const freeAbove = quote.freeDeliveryAbove ?? FREE_DELIVERY_CART_THRESHOLD;
+    return qualifiesForFreeDelivery(this.selectedTotal(), freeAbove) ? 0 : quote.charge;
+  });
+
+  readonly grandTotal = computed(() => roundMoney(this.selectedTotal() + (this.deliveryCharge() ?? 0)));
+
+  readonly freeDeliveryNudge = computed(() => {
+    const quote = this.deliveryAddress.quote();
+    if (!quote?.isServiceable || this.selectedCount() === 0) return null;
+    return freeDeliveryNudgeFor(
+      this.selectedTotal(),
+      quote.charge,
+      quote.freeDeliveryAbove ?? FREE_DELIVERY_CART_THRESHOLD,
+    );
+  });
+
+  /** For a customer with no address yet: the nearest band's line, always said as "from". */
+  readonly freeDeliveryFrom = computed(() => lowestFreeDeliveryThreshold(this.deliveryCharges.config()));
 
   allSelected = computed(
     () =>

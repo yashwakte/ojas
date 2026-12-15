@@ -54,7 +54,26 @@
             [cancellable]="!!address()"
             (submitted)="onAddressEntered($event)"
             (cancelled)="cancelAddressChange()"
+            (pinMoved)="onPinMoved($event)"
           />
+          <!-- Live while the pin is being placed: what delivery to that spot costs, and the total. -->
+          <p class="live-quote" aria-live="polite">
+            @if (deliveryLoading()) {
+              <mat-icon>local_shipping</mat-icon> Working out delivery…
+            } @else if (outOfServiceArea()) {
+              <mat-icon>wrong_location</mat-icon> <span class="quote-bad">We don't deliver to this spot yet</span>
+            } @else if (deliveryDistanceKm() !== null) {
+              <mat-icon>local_shipping</mat-icon>
+              <span>
+                @if (effectiveDeliveryCharge() === 0) {
+                  <span class="quote-free">Free delivery</span>
+                } @else {
+                  Delivery ₹{{ effectiveDeliveryCharge() | number: '1.0-2' }}
+                }
+                · Total <strong>₹{{ grandTotal() | number: '1.0-2' }}</strong>
+              </span>
+            }
+          </p>
         } @else if (address(); as addr) {
           <div class="selected-addr-card">
             <div class="selected-addr-header">

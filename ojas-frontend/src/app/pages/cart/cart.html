@@ -140,10 +140,46 @@
             <span>Selected ({{ selectedCount() }})</span>
             <span>₹{{ selectedTotal() | number: '1.2-2' }}</span>
           </div>
+          <div class="summary-row">
+            <span>Delivery</span>
+            @if (deliveryAddress.quoteLoading()) {
+              <span class="delivery-muted">Calculating…</span>
+            } @else if (deliveryAddress.outOfServiceArea()) {
+              <span class="delivery-bad">Outside our area</span>
+            } @else if (deliveryCharge() === 0) {
+              <span class="delivery-free">FREE</span>
+            } @else if (deliveryCharge() !== null) {
+              <span>₹{{ deliveryCharge() | number: '1.2-2' }}</span>
+            } @else {
+              <button type="button" class="delivery-link" (click)="deliveryAddress.openPicker()">
+                Add address
+              </button>
+            }
+          </div>
+          @if (deliveryAddress.selected(); as addr) {
+            <p class="deliver-to">
+              <mat-icon inline="true">location_on</mat-icon>
+              <span class="deliver-to-text">
+                To {{ addr.label }}@if (deliveryAddress.quote(); as q) { · {{ q.distanceKm.toFixed(1) }} km}
+              </span>
+              <button type="button" class="delivery-link" (click)="deliveryAddress.openPicker()">Change</button>
+            </p>
+          } @else {
+            <p class="deliver-to">
+              <mat-icon inline="true">local_shipping</mat-icon>
+              <span class="deliver-to-text">Free delivery from ₹{{ freeDeliveryFrom() }} nearby</span>
+            </p>
+          }
+          @if (freeDeliveryNudge(); as nudge) {
+            <p class="delivery-nudge">
+              <mat-icon inline="true">local_shipping</mat-icon>
+              {{ nudge }}
+            </p>
+          }
           <div class="summary-divider"></div>
           <div class="summary-row total">
             <strong>Total</strong>
-            <strong class="total-amount">₹{{ selectedTotal() | number: '1.2-2' }}</strong>
+            <strong class="total-amount">₹{{ grandTotal() | number: '1.2-2' }}</strong>
           </div>
           <button
             class="checkout-btn"
@@ -189,7 +225,20 @@
         <span class="cart-bar-count"
           >{{ selectedCount() }} item{{ selectedCount() !== 1 ? 's' : '' }} selected</span
         >
-        <strong class="cart-bar-total">₹{{ selectedTotal() | number: '1.2-2' }}</strong>
+        <strong class="cart-bar-total">₹{{ grandTotal() | number: '1.2-2' }}</strong>
+        <span class="cart-bar-delivery">
+          @if (deliveryAddress.quoteLoading()) {
+            Working out delivery…
+          } @else if (deliveryAddress.outOfServiceArea()) {
+            Outside our delivery area
+          } @else if (deliveryCharge() === 0) {
+            Free delivery
+          } @else if (deliveryCharge() !== null) {
+            incl. ₹{{ deliveryCharge() | number: '1.0-2' }} delivery
+          } @else {
+            + delivery
+          }
+        </span>
       </div>
       <button class="cart-bar-btn" (click)="proceedToCheckout()" [disabled]="selectedCount() === 0">
         Proceed to Checkout
