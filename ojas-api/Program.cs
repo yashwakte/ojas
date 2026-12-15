@@ -124,6 +124,7 @@ builder.Services.AddScoped<CartService>();
 // Singletons: MediaService holds a byte-budgeted in-memory cache of the images the storefront
 // asks for, which is only worth having if it outlives a single request.
 builder.Services.AddSingleton<MediaService>();
+builder.Services.AddSingleton<ProductSeedStatus>();
 builder.Services.AddSingleton<MediaMigrationService>();
 builder.Services.AddHealthChecks().AddCheck<MongoHealthCheck>("mongodb");
 // Real mail is only worth sending in Production. Everywhere else the OTP already comes back in
@@ -366,7 +367,8 @@ if (app.Environment.IsProduction())
     }
 }
 
-// Seed products (non-blocking)
+// Seed products (non-blocking). ProductSeedStatus says when it is over.
+var productSeedStatus = app.Services.GetRequiredService<ProductSeedStatus>();
 _ = Task.Run(async () =>
 {
     try
@@ -383,6 +385,10 @@ _ = Task.Run(async () =>
     catch (Exception ex)
     {
         Console.WriteLine($"⚠️ Could not seed products: {ex.Message}");
+    }
+    finally
+    {
+        productSeedStatus.MarkDone();
     }
 });
 

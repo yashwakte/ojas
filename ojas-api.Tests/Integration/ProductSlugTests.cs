@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using OjasApi.Models;
 using OjasApi.Services;
@@ -46,15 +47,14 @@ public class ProductSlugTests : IDisposable
         CreatedAt = createdAt ?? DateTime.UtcNow,
     };
 
-    /// <summary>See CatalogueCategoryTests: the startup seed only fills an EMPTY collection, so
-    /// clearing it before the seed has run would let it insert the catalogue on top of these.</summary>
-    private static async Task WaitForStartupSeedAsync(IMongoDbService db)
-    {
-        for (var i = 0; i < 200 && await db.Products.CountDocumentsAsync(_ => true) == 0; i++)
-        {
-            await Task.Delay(50);
-        }
-    }
+    /// <summary>
+    /// Program.cs seeds the catalogue on a background task at startup: it fills an EMPTY collection,
+    /// then re-files products by name. Clearing the collection before that has finished lets it put
+    /// the catalogue back on top of these products, or move them (seen on CI, 2026-12-16, after the
+    /// old wait only covered the first insert) - so wait for the whole of it.
+    /// </summary>
+    private Task WaitForStartupSeedAsync() =>
+        _factory.Services.GetRequiredService<ProductSeedStatus>().Completion.WaitAsync(TimeSpan.FromSeconds(60));
 
     /// <summary>Replaces the catalogue with these products, runs the boot migration, and returns
     /// what each of them ended up with.</summary>
@@ -64,7 +64,7 @@ public class ProductSlugTests : IDisposable
         var after = new List<Product>();
         await _factory.SeedAsync(async db =>
         {
-            await WaitForStartupSeedAsync(db);
+            await WaitForStartupSeedAsync();
             await db.Products.DeleteManyAsync(_ => true);
             await db.Products.InsertManyAsync(products);
 
