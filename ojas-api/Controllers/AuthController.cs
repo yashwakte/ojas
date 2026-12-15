@@ -364,7 +364,7 @@ public class AuthController : ControllerBase
     {
         PhoneSignInOutcome.EmailTaken => Conflict(new { message = refusal.Message, field = "email" }),
         PhoneSignInOutcome.StaffAccount => StatusCode(StatusCodes.Status403Forbidden, new { message = refusal.Message }),
-        _ => BadRequest(new { message = refusal.Message, needsDetails = true }),
+        _ => BadRequest(new { message = refusal.Message, needsDetails = true, passwordOnly = refusal.PasswordOnly }),
     };
 
     private RegistrationStepResponse RegistrationStepResponseFor(RegistrationStepResult step)

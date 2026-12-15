@@ -190,10 +190,19 @@ public class AuthService
     private static readonly System.Text.RegularExpressions.Regex EmailShape =
         new(@"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    private static bool IsUsablePassword(string? password) =>
+        !string.IsNullOrEmpty(password) && password.Length >= MinPasswordLength;
+
+    private static PhoneSignInResult PasswordRequired(bool passwordOnly = false) =>
+        new(PhoneSignInOutcome.DetailsRequired,
+            Message: $"Please choose a password of at least {MinPasswordLength} characters.",
+            PasswordOnly: passwordOnly);
+
     /// <summary>
     /// Everything about a phone sign-in that can be settled before a text code is spent on it:
-    /// a staff number, and - for a number with no account yet - a missing name or email, a password
-    /// too short to keep, or an email that already belongs to someone else. Returns null when the sign-in may go ahead.
+    /// a staff number; an account with no password yet, which is asked for one; and - for a number
+    /// with no account yet - a missing name or email, a missing or short password, or an email that
+    /// already belongs to someone else. Returns null when the sign-in may go ahead.
     ///
     /// Only ever consulted once the number has been proved - see AuthController.PhoneSignIn. Its
     /// answers say whether the number and the email have accounts, which is nobody's business but
@@ -205,10 +214,15 @@ public class AuthService
         var existing = await FindByPhoneAsync(phone);
         if (existing != null)
         {
-            return DeviceService.IsRestrictedRole(existing.Role)
-                ? new PhoneSignInResult(PhoneSignInOutcome.StaffAccount,
-                    Message: "Staff accounts sign in with their password.")
-                : null;
+            if (DeviceService.IsRestrictedRole(existing.Role))
+                return new PhoneSignInResult(PhoneSignInOutcome.StaffAccount,
+                    Message: "Staff accounts sign in with their password.");
+
+            // An account made at checkout while the password was optional, or a registration
+            // abandoned before its code (claimed below, which wipes the old password): either way
+            // it leaves here with a password, so the customer can sign in next time without a text.
+            var needsPassword = string.IsNullOrEmpty(existing.PasswordHash) || !existing.IsPhoneVerified;
+            return needsPassword && !IsUsablePassword(password) ? PasswordRequired(passwordOnly: true) : null;
         }
 
         var name = fullName?.Trim() ?? string.Empty;
@@ -219,15 +233,11 @@ public class AuthService
                 Message: "Please enter your name and a valid email address.");
         }
 
-        // Optional at checkout since 2026-12-14: the verified number is what proves the account, and
-        // a 10-character password was one more thing standing between a first-time customer and
-        // their order. A password given must still meet the registration page's rule. Without one
-        // the customer signs in again by checking out, or sets one from "Forgot password" by email.
-        if (!string.IsNullOrEmpty(password) && password.Length < MinPasswordLength)
-        {
-            return new PhoneSignInResult(PhoneSignInOutcome.DetailsRequired,
-                Message: $"Please choose a password of at least {MinPasswordLength} characters, or leave it empty.");
-        }
+        // Required again since 2026-12-16, on the owner's call. Briefly optional (2026-12-14), but a
+        // customer with no password can only get back in by spending a text code at checkout or
+        // going through "Forgot password" - every return visit became a support question.
+        if (!IsUsablePassword(password))
+            return PasswordRequired();
 
         if (await EmailExistsAsync(normalizedEmail))
         {
@@ -308,14 +318,17 @@ public class AuthService
     /// started with this number and abandoned before the code step. Whoever has just proved the
     /// number is its real owner; the person who typed it in has proved nothing. So the account
     /// is claimed rather than simply opened: the password set by that earlier person is replaced
-    /// by the one typed now (or removed, if none was), any sessions are ended, and an email nobody
+    /// by the one typed now (one is required), any sessions are ended, and an email nobody
     /// ever verified is replaced by the one typed now. Otherwise anyone could pre-register a stranger's number, wait for them to shop, and
     /// then sign into their orders and addresses with the password they chose.</para>
     ///
-    /// <para><b>New number.</b> An account is created from the name and email given, and the
-    /// password if they chose one, with the phone verified and the email not. The customer can
-    /// confirm the email whenever they like, and with a password sign in next time without
-    /// spending a text code.</para>
+    /// <para><b>Existing, verified account with no password.</b> Made at checkout while the
+    /// password was optional. Opened, and the password typed now becomes its first one - the
+    /// number was just proved, so it is the owner setting it.</para>
+    ///
+    /// <para><b>New number.</b> An account is created from the name, email and password given,
+    /// with the phone verified and the email not. The customer can confirm the email whenever they
+    /// like, and signs in next time with the password, without spending a text code.</para>
     /// </summary>
     public async Task<PhoneSignInResult> SignInWithVerifiedPhoneAsync(
         string phone, string? fullName, string? email, string? password)
@@ -330,6 +343,8 @@ public class AuthService
 
             if (!existing.IsPhoneVerified)
                 existing = await ClaimUnverifiedAccountAsync(existing, fullName, email, password);
+            else if (string.IsNullOrEmpty(existing.PasswordHash))
+                existing = await SetFirstPasswordAsync(existing, password!);
 
             if (string.IsNullOrWhiteSpace(existing.Role))
                 existing.Role = UserRoles.Customer;
@@ -346,8 +361,8 @@ public class AuthService
             FullName = fullName!.Trim(),
             Email = NormalizeEmail(email!),
             Phone = NormalizePhone(phone),
-            // Empty means "no password yet" - the password login refuses it like a wrong one.
-            PasswordHash = string.IsNullOrEmpty(password) ? string.Empty : BCrypt.Net.BCrypt.HashPassword(password),
+            // Required since 2026-12-16 - CheckPhoneSignInAsync refuses a new number without one.
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
             Role = UserRoles.Customer,
             IsPhoneVerified = true,
             IsEmailVerified = false,
@@ -374,11 +389,21 @@ public class AuthService
         return new PhoneSignInResult(PhoneSignInOutcome.Created, await IssueSessionAsync(user, null), false);
     }
 
+    private async Task<User> SetFirstPasswordAsync(User user, string password)
+    {
+        var hash = BCrypt.Net.BCrypt.HashPassword(password);
+        // Only while it is still empty: a password set in another tab meanwhile is not overwritten.
+        await _db.Users.UpdateOneAsync(
+            u => u.Id == user.Id && (u.PasswordHash == null || u.PasswordHash == string.Empty),
+            Builders<User>.Update.Set(u => u.PasswordHash, hash));
+        user.PasswordHash = hash;
+        return user;
+    }
+
     private async Task<User> ClaimUnverifiedAccountAsync(User user, string? fullName, string? email, string? password)
     {
-        var passwordHash = (password ?? string.Empty).Length >= MinPasswordLength
-            ? BCrypt.Net.BCrypt.HashPassword(password)
-            : string.Empty;
+        // CheckPhoneSignInAsync has already refused a claim without a usable password.
+        var passwordHash = BCrypt.Net.BCrypt.HashPassword(password);
 
         var update = Builders<User>.Update
             .Set(u => u.IsPhoneVerified, true)

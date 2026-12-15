@@ -86,9 +86,12 @@ public class PhoneSignInTests : IDisposable
         login.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    /// <summary>A password is optional at checkout since 2026-12-14, but one that is given must
-    /// still be long enough to keep.</summary>
+    /// <summary>A new number needs a password, as long as the registration page's (required again
+    /// since 2026-12-16 - it was optional for two days). Missing or short, nothing is created, and
+    /// the customer fixes it without a second text code.</summary>
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
     [InlineData("short")]
     public async Task ANewNumber_WithATooShortPassword_IsRefused_AndFixedWithoutASecondCode(string? password)
     {
@@ -122,26 +125,56 @@ public class PhoneSignInTests : IDisposable
         body.Session.Email.ShouldBe(existing.Email);
     }
 
+    /// <summary>An account made at checkout while the password was optional has none. Its owner,
+    /// having proved the number, is asked for the password alone - not a name and email - and
+    /// from then on signs in with it.</summary>
     [Fact]
-    public async Task ANewNumber_WithNoPassword_IsCreated_AndCannotBeSignedIntoWithAPassword()
+    public async Task AnAccountWithNoPassword_IsAskedForOne_AndSignsInWithItAfterwards()
     {
-        using var client = _factory.CreateClient();
         var phone = GeneratePhone();
         var email = NewEmail();
+        await _factory.SeedAsync(db => db.Users.InsertOneAsync(new User
+        {
+            FullName = "Early Customer", Email = email, Phone = phone,
+            PasswordHash = string.Empty, Role = UserRoles.Customer, IsEmailVerified = false, IsPhoneVerified = true,
+        }));
 
-        var created = await SignInAsync(client, phone, fullName: "Sneha", email: email, password: null);
+        using var client = _factory.CreateClient();
+        var asked = await SignInAsync(client, phone, fullName: null, email: null, password: null);
+        asked.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var askedBody = await asked.Content.ReadAsStringAsync();
+        askedBody.ShouldContain("\"needsDetails\":true");
+        askedBody.ShouldContain("\"passwordOnly\":true");
 
-        created.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var user = await FindUserAsync(phone);
-        user.ShouldNotBeNull();
-        user.PasswordHash.ShouldBeEmpty();
-        user.IsPhoneVerified.ShouldBeTrue();
+        var signedIn = await CompleteAsync(client, phone, fullName: null, email: null);
+        signedIn.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await signedIn.Content.ReadFromJsonAsync<PhoneSignInResponse>();
+        body!.IsNewAccount.ShouldBeFalse();
+        body.Session.FullName.ShouldBe("Early Customer");
 
-        // No password means nothing a guess could match - not an empty one that anything matches.
+        (await FindUserAsync(phone))!.PasswordHash.ShouldNotBeNullOrEmpty();
         using var other = _factory.CreateClient();
         var login = await other.PostAsJsonAsync(
-            "/api/auth/login", new LoginRequest(phone, "", "test-turnstile-token"));
-        login.StatusCode.ShouldNotBe(HttpStatusCode.OK);
+            "/api/auth/login", new LoginRequest(phone, CheckoutPassword, "test-turnstile-token"));
+        login.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    /// <summary>An account that already has a password is opened as it is: a password typed at
+    /// checkout never replaces it.</summary>
+    [Fact]
+    public async Task AnAccountWithAPassword_IsNotChangedByOneTypedAtCheckout()
+    {
+        using var registering = _factory.CreateClient();
+        var phone = GeneratePhone();
+        await registering.RegisterAsync(fullName: "Priya Sharma", phone: phone);
+        var before = (await FindUserAsync(phone))!.PasswordHash;
+
+        using var client = _factory.CreateClient();
+        var response = await SignInAsync(
+            client, phone, token: _factory.Msg91Widget.IssueToken(phone), password: "SomethingElse123!");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await FindUserAsync(phone))!.PasswordHash.ShouldBe(before);
     }
 
     /// <summary>The checkout flow as the page now runs it: the number alone, proved by its code;

@@ -152,7 +152,7 @@ public record VerifyPhoneRegistrationRequest(
 /// <summary>Signs in with a verified mobile number - step one of checkout for a customer who is not
 /// signed in. A number that already has an account opens it, and the other fields are ignored. A
 /// new number creates the account from them, exactly as the registration page would, so all three
-/// are then required; the email is stored unverified, to be confirmed whenever the customer
+/// are then required (an existing account with no password yet is asked for just the password); the email is stored unverified, to be confirmed whenever the customer
 /// chooses. WidgetToken is left out on the follow-up that sends the details for a proved new number;
 /// the phone sign-up ticket cookie stands in for it (see AuthController.PhoneSignIn).</summary>
 public record PhoneSignInRequest(
@@ -179,11 +179,14 @@ public enum PhoneSignInOutcome
 	StaffAccount,
 }
 
+/// <summary>PasswordOnly marks a DetailsRequired for a number that already has an account but no
+/// password: the page asks for the password alone, not a name and email.</summary>
 public record PhoneSignInResult(
 	PhoneSignInOutcome Outcome,
 	AuthResult? Session = null,
 	bool EmailVerified = false,
-	string? Message = null);
+	string? Message = null,
+	bool PasswordOnly = false);
 
 /// <summary>Registration now requires both steps - verify-email-otp and
 /// verify-phone-registration - completable in either order. Whichever one finishes second
