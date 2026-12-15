@@ -24,7 +24,9 @@
         <div class="cp-badge">{{ coupon.discountPercentage }}%<span>OFF</span></div>
         <div class="cp-info">
           <span class="cp-code">{{ coupon.code }}</span>
-          <span class="cp-desc">{{ coupon.title }} on orders above ₹{{ coupon.minCartValue }}</span>
+          <span class="cp-desc"
+            >{{ coupon.title }} on items worth ₹{{ coupon.minCartValue }} or more. Delivery isn't discounted.</span
+          >
           @if (!isEligible(coupon)) {
             <span class="cp-lock"
               >Add ₹{{ coupon.minCartValue - subtotal() | number: '1.2-2' }} more to unlock</span

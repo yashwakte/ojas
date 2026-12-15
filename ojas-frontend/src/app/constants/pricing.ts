@@ -42,10 +42,11 @@ export const FREE_DELIVERY_CART_THRESHOLD = 500;
 /** The most a Pay-on-Delivery order may come to — mirrors `OrderPricing.MaxCashOnDeliveryTotal`. */
 export const MAX_CASH_ON_DELIVERY_TOTAL = 1000;
 
-/** What a coupon says it does, in one line: "10% off, up to ₹50 · orders above ₹199". */
+/** What a coupon says it does, in one line: "10% off items, up to ₹50 · orders of ₹199 or more".
+ * Always "off items": a coupon never discounts delivery (owner's rule, 2026-12-16). */
 export function couponTerms(coupon: Coupon): string {
   const cap = coupon.maxDiscount ? `, up to ₹${coupon.maxDiscount}` : '';
-  return `${coupon.discountPercentage}% off${cap} · orders of ₹${coupon.minCartValue} or more`;
+  return `${coupon.discountPercentage}% off items${cap} · orders of ₹${coupon.minCartValue} or more`;
 }
 
 /**
@@ -60,6 +61,9 @@ export function roundMoney(amount: number): number {
   return Number(amount.toFixed(2));
 }
 
+/** The discount on the ITEMS subtotal - never pass a total that includes delivery. The owner's rule
+ * (2026-12-16): an offer comes off the items only; delivery is charged in full on top. Mirrors
+ * OrderPricing.ApplyCoupon, which is the authority. */
 export function calculateCouponDiscount(
   coupon: Coupon | null,
   subtotal: number,
