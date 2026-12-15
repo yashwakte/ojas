@@ -199,6 +199,9 @@
 
 .map-shell {
   position: relative;
+  /* Leaflet gives its panes and zoom buttons z-indexes up to 1000. Without a stacking context of
+     its own the map drew them over the site header as the page scrolled. */
+  isolation: isolate;
   width: 100%;
   height: 260px;
   border-radius: 12px;
