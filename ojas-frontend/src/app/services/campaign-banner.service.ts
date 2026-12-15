@@ -3,6 +3,9 @@ import { HttpClient } from '@angular/common/http';
 import { catchError, Observable, of, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { CampaignBannerConfig, UpdateCampaignBannerRequest } from '../models/interfaces';
+import { readSnapshot, writeSnapshot } from './local-snapshot';
+
+const SNAPSHOT_KEY = 'ojas_campaign_banners_v1';
 
 @Injectable({ providedIn: 'root' })
 export class CampaignBannerService {
@@ -21,6 +24,10 @@ export class CampaignBannerService {
   private bypassCache = false;
 
   constructor(private http: HttpClient) {
+    // The last list this browser saw draws the banners at once; the request below then confirms or
+    // replaces it. See local-snapshot.ts.
+    const snapshot = readSnapshot<CampaignBannerConfig>(SNAPSHOT_KEY);
+    if (snapshot) this._campaigns.set(snapshot);
     this.loadCampaigns();
 
     // The list is fetched once per tab, and a storefront tab is routinely left open for hours —
@@ -46,11 +53,14 @@ export class CampaignBannerService {
     this.bypassCache = options?.bypassCache ?? false;
     this.http
       .get<CampaignBannerConfig[]>(this.apiUrl, { params: this.cacheParams() })
-      .pipe(catchError(() => of([])))
+      .pipe(catchError(() => of(null)))
       .subscribe((campaigns) => {
-        this._campaigns.set(campaigns);
         this._loading.set(false);
+        // Unreachable: keep the banners already showing rather than blanking the home page.
+        if (!campaigns) return;
         this.lastLoadedAt = Date.now();
+        if (JSON.stringify(campaigns) !== JSON.stringify(this._campaigns())) this._campaigns.set(campaigns);
+        if (!this.bypassCache) writeSnapshot(SNAPSHOT_KEY, campaigns);
       });
   }
 
@@ -67,6 +77,7 @@ export class CampaignBannerService {
         if (JSON.stringify(campaigns) !== JSON.stringify(this._campaigns())) {
           this._campaigns.set(campaigns);
         }
+        if (!this.bypassCache) writeSnapshot(SNAPSHOT_KEY, campaigns);
       },
       error: () => {},
     });

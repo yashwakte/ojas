@@ -3,6 +3,16 @@ import { HttpClient } from '@angular/common/http';
 import { catchError, Observable, of, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { HeroSlideConfig, UpdateHeroSlideRequest } from '../models/interfaces';
+import { readSnapshot, writeSnapshot } from './local-snapshot';
+
+const SNAPSHOT_KEY = 'ojas_hero_slides_v1';
+
+/**
+ * How long a first-time visitor waits for the API before the hero gives up waiting and shows the
+ * shipped posters (served with the site, so never asleep). The owner's posters replace them the
+ * moment the list arrives.
+ */
+export const HERO_WAIT_MS = 2500;
 
 @Injectable({ providedIn: 'root' })
 export class HeroSlideService {
@@ -27,6 +37,18 @@ export class HeroSlideService {
   readonly loaded = this._loaded.asReadonly();
 
   constructor() {
+    // A returning visitor's hero is drawn from the last list this browser saw, at once - the
+    // pictures it names are already in the browser's cache. The request below then confirms or
+    // replaces it. See local-snapshot.ts for why this matters.
+    const snapshot = readSnapshot<HeroSlideConfig>(SNAPSHOT_KEY);
+    if (snapshot) {
+      this._slides.set(snapshot);
+      this._loaded.set(true);
+    } else if (typeof window !== 'undefined') {
+      // No copy yet, and a server just waking can take many seconds: an empty hero for that long
+      // is the worst first impression the site can make, so the shipped posters stand in.
+      setTimeout(() => this._loaded.set(true), HERO_WAIT_MS);
+    }
     this.loadSlides();
   }
 
@@ -57,11 +79,15 @@ export class HeroSlideService {
       .get<HeroSlideConfig[]>(this.apiUrl, { params })
       // A hero that cannot reach the API still has to show something, and it does: the caller
       // falls back to the shipped artwork when this list is empty.
-      .pipe(catchError(() => of([])))
+      .pipe(catchError(() => of(null)))
       .subscribe((slides) => {
-        this._slides.set(slides);
         this._loading.set(false);
         this._loaded.set(true);
+        // Unreachable: keep whatever is showing (the last list, or the shipped posters) rather than
+        // blanking the hero.
+        if (!slides) return;
+        if (JSON.stringify(slides) !== JSON.stringify(this._slides())) this._slides.set(slides);
+        if (!options?.bypassCache) writeSnapshot(SNAPSHOT_KEY, slides);
       });
   }
 

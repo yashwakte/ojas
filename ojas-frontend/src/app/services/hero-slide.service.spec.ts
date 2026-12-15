@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { HeroSlideService } from './hero-slide.service';
+import { HERO_WAIT_MS, HeroSlideService } from './hero-slide.service';
 import { environment } from '../../environments/environment';
 import { HeroSlideConfig } from '../models/interfaces';
 
@@ -24,7 +24,10 @@ describe('HeroSlideService', () => {
   let service: HeroSlideService;
   let http: HttpTestingController;
 
+  const SNAPSHOT_KEY = 'ojas_hero_slides_v1';
+
   beforeEach(() => {
+    localStorage.removeItem(SNAPSHOT_KEY);
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -35,7 +38,72 @@ describe('HeroSlideService', () => {
     http.expectOne((r) => r.url === url).flush([]);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    localStorage.removeItem(SNAPSHOT_KEY);
+  });
+
+  describe('with the last list remembered in this browser', () => {
+    function boot(): { svc: HeroSlideService; ctl: HttpTestingController } {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+      return { svc: TestBed.inject(HeroSlideService), ctl: TestBed.inject(HttpTestingController) };
+    }
+
+    it('draws the remembered posters at once, before the API answers', () => {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify([slide({ id: 'remembered' })]));
+      const { svc, ctl } = boot();
+
+      // THE POINT: a returning visitor after a quiet spell used to see an empty hero for as long
+      // as the sleeping API took to wake. The pictures are in the browser cache already.
+      expect(svc.loaded()).toBeTrue();
+      expect(svc.slides().map((s) => s.id)).toEqual(['remembered']);
+
+      ctl.expectOne((r) => r.url === url).flush([slide({ id: 'fresh' })]);
+      expect(svc.slides().map((s) => s.id)).toEqual(['fresh']);
+      expect(JSON.parse(localStorage.getItem(SNAPSHOT_KEY)!)[0].id).toBe('fresh');
+      ctl.verify();
+    });
+
+    it('keeps the remembered posters when the API cannot be reached', () => {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify([slide({ id: 'remembered' })]));
+      const { svc, ctl } = boot();
+      ctl.expectOne((r) => r.url === url).error(new ProgressEvent('network'));
+
+      expect(svc.slides().map((s) => s.id)).toEqual(['remembered']);
+      ctl.verify();
+    });
+
+    it("does not let an admin's cache-busting read overwrite the customers' copy", () => {
+      service.loadSlides({ bypassCache: true });
+      http.expectOne((r) => r.url === url).flush([slide({ id: 'draft' })]);
+      // The storefront's own read wrote [] in beforeEach; the admin's did not replace it.
+      expect(localStorage.getItem(SNAPSHOT_KEY)).toBe('[]');
+    });
+  });
+
+  it('stops waiting and lets the shipped posters show if a first visit hears nothing in time', () => {
+    jasmine.clock().install();
+    try {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+      localStorage.removeItem(SNAPSHOT_KEY);
+      const svc = TestBed.inject(HeroSlideService);
+      const ctl = TestBed.inject(HttpTestingController);
+      expect(svc.loaded()).toBeFalse();
+
+      jasmine.clock().tick(HERO_WAIT_MS);
+      expect(svc.loaded()).toBeTrue();
+      expect(svc.slides()).toEqual([]);
+
+      // The owner's posters still take over the moment the list arrives.
+      ctl.expectOne((r) => r.url === url).flush([slide({ id: 'late' })]);
+      expect(svc.slides().map((s) => s.id)).toEqual(['late']);
+      ctl.verify();
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
 
   it('does not bust the cache for ordinary storefront loads', () => {
     service.loadSlides();

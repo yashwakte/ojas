@@ -24,7 +24,10 @@ describe('CampaignBannerService', () => {
     updatedAt: '2024-01-01',
   };
 
+  const SNAPSHOT_KEY = 'ojas_campaign_banners_v1';
+
   beforeEach(() => {
+    localStorage.removeItem(SNAPSHOT_KEY);
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -32,7 +35,38 @@ describe('CampaignBannerService', () => {
     httpMock = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => httpMock.verify());
+  afterEach(() => {
+    httpMock.verify();
+    localStorage.removeItem(SNAPSHOT_KEY);
+  });
+
+  it('draws the banners this browser last saw at once, then takes the fresh list', () => {
+    httpMock.expectOne(environment.apiUrl + '/campaign-banner').flush([config]);
+    expect(JSON.parse(localStorage.getItem(SNAPSHOT_KEY)!)).toEqual([config]);
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const next = TestBed.inject(CampaignBannerService);
+    const ctl = TestBed.inject(HttpTestingController);
+    // Before the API has said anything: a waking server no longer means an empty home page.
+    expect(next.campaigns()).toEqual([config]);
+
+    const fresh = { ...config, id: 'b2', title: 'Winter special' };
+    ctl.expectOne(environment.apiUrl + '/campaign-banner').flush([fresh]);
+    expect(next.campaigns()).toEqual([fresh]);
+    ctl.verify();
+  });
+
+  it('keeps the remembered banners when the API cannot be reached', () => {
+    httpMock.expectOne(environment.apiUrl + '/campaign-banner').flush([config]);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const next = TestBed.inject(CampaignBannerService);
+    const ctl = TestBed.inject(HttpTestingController);
+    ctl.expectOne(environment.apiUrl + '/campaign-banner').flush('fail', { status: 500, statusText: 'err' });
+    expect(next.campaigns()).toEqual([config]);
+    ctl.verify();
+  });
 
   it('loads campaigns on construction', () => {
     const req = httpMock.expectOne(environment.apiUrl + '/campaign-banner');
@@ -41,7 +75,7 @@ describe('CampaignBannerService', () => {
     expect(service.loading()).toBeFalse();
   });
 
-  it('sets campaigns to an empty list (not an error signal) when the initial load fails, since errors are caught', () => {
+  it('shows no banners (not an error signal) when a first load fails with nothing remembered', () => {
     const req = httpMock.expectOne(environment.apiUrl + '/campaign-banner');
     req.flush('fail', { status: 500, statusText: 'err' });
     expect(service.campaigns()).toEqual([]);
