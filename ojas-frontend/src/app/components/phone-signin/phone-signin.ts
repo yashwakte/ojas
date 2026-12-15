@@ -30,12 +30,13 @@ const REQUEST_TIMEOUT_MS = AUTH_REQUEST_TIMEOUT_MS;
 
 /**
  * Step one of checkout for a customer who is not signed in: the mobile number, a text code to
- * prove it is theirs, and - only for a number with no Ojas account - a name and an email.
+ * prove it is theirs, and - only for a number with no Ojas account - a name, an email and a
+ * password.
  *
- * A password is optional and folded away (since 2026-12-14): the verified number already proves
- * the account, and a ten-character password was one more thing between a first-time customer and
- * their order. Without one they sign in again by checking out, or set one later from "Forgot
- * password".
+ * The password is required (owner's call, 2026-12-16; it was optional for two days). Without one a
+ * customer could only get back in by spending another text code at checkout or by "Forgot
+ * password", and most would not know either. A returning number whose account has no password yet
+ * is asked for one too - the password alone - before it is signed in.
  *
  * Nothing says whether a number has an account until its code is verified. Asking first let
  * anyone test any number (and any email) against the customer list, so the page now learns it
@@ -78,8 +79,8 @@ export class PhoneSignIn implements OnDestroy {
   protected readonly email = signal('');
   protected readonly password = signal('');
   protected readonly hidePassword = signal(true);
-  /** The optional password field is folded away until asked for. */
-  protected readonly showPassword = signal(false);
+  /** The number already has an account, which only lacks a password: ask for that alone. */
+  protected readonly passwordOnly = signal(false);
   protected readonly minPasswordLength = MIN_PASSWORD_LENGTH;
   protected code = '';
 
@@ -97,15 +98,15 @@ export class PhoneSignIn implements OnDestroy {
   protected readonly phoneValid = computed(() => PHONE_PATTERN.test(this.phone()));
   protected readonly nameValid = computed(() => this.fullName().trim().length >= 2);
   protected readonly emailValid = computed(() => EMAIL_PATTERN.test(this.email().trim()));
-  /** Empty is fine - only a password actually given has to be long enough to keep. */
-  protected readonly passwordValid = computed(
-    () => this.password().length === 0 || this.password().length >= MIN_PASSWORD_LENGTH,
-  );
+  protected readonly passwordValid = computed(() => this.password().length >= MIN_PASSWORD_LENGTH);
 
   protected readonly canSend = computed(() => !this.busy() && this.phoneValid() && this.widgetReady());
 
   protected readonly canCreate = computed(
-    () => !this.busy() && this.nameValid() && this.emailValid() && !this.emailTaken() && this.passwordValid(),
+    () =>
+      !this.busy() &&
+      this.passwordValid() &&
+      (this.passwordOnly() || (this.nameValid() && this.emailValid() && !this.emailTaken())),
   );
 
   private cooldownTimer: ReturnType<typeof setInterval> | null = null;
@@ -183,8 +184,8 @@ export class PhoneSignIn implements OnDestroy {
     );
   }
 
-  /** A proved new number's details. No code goes with them - the ticket cookie the verified
-   * request set stands in for it. */
+  /** A proved number's details - or its password alone. No code goes with them - the ticket
+   * cookie the verified request set stands in for it. */
   protected createAccount(): void {
     this.nameTouched.set(true);
     this.emailTouched.set(true);
@@ -193,13 +194,16 @@ export class PhoneSignIn implements OnDestroy {
 
     this.busy.set(true);
     this.error.set('');
-    this.submit({
-      phone: this.phone(),
-      fullName: this.fullName().trim(),
-      email: this.email().trim().toLowerCase(),
-      // Left out altogether when empty: the API reads "no password" as "none yet".
-      ...(this.password() ? { password: this.password() } : {}),
-    });
+    this.submit(
+      this.passwordOnly()
+        ? { phone: this.phone(), password: this.password() }
+        : {
+            phone: this.phone(),
+            fullName: this.fullName().trim(),
+            email: this.email().trim().toLowerCase(),
+            password: this.password(),
+          },
+    );
   }
 
   /** Back to the number, keeping what was typed - for a mistyped number, or a text that never came. */
@@ -229,7 +233,13 @@ export class PhoneSignIn implements OnDestroy {
   private onSignInRefused(err: {
     status?: number;
     name?: string;
-    error?: { message?: string; field?: string; needsDetails?: boolean; verifyAgain?: boolean };
+    error?: {
+      message?: string;
+      field?: string;
+      needsDetails?: boolean;
+      passwordOnly?: boolean;
+      verifyAgain?: boolean;
+    };
   }): void {
     const message = err.error?.message;
 
@@ -239,8 +249,9 @@ export class PhoneSignIn implements OnDestroy {
       const firstAsk = this.step() !== 'details';
       this.busy.set(false);
       this.clearCooldown();
+      this.passwordOnly.set(!!err.error?.passwordOnly);
       this.step.set('details');
-      if (firstAsk) this.focus('input[name="fullName"]');
+      if (firstAsk) this.focus(this.passwordOnly() ? 'input[name="password"]' : 'input[name="fullName"]');
       else this.fail(message ?? 'Please check your details.');
       return;
     }

@@ -114,7 +114,7 @@ describe('PhoneSignIn', () => {
     expect(emitted.length).toBe(1);
   });
 
-  it('asks a proved new number for a name and email only, then creates the account without another code', async () => {
+  it('asks a proved new number for a name, an email and a password, then creates the account without another code', async () => {
     auth.phoneSignIn.and.returnValues(
       needsDetails(),
       of<PhoneSignInResponse>({ session, isNewAccount: true, emailVerified: false }),
@@ -124,47 +124,26 @@ describe('PhoneSignIn', () => {
     fixture.componentInstance.signedIn.subscribe((r) => emitted.push(r));
 
     await proveNumber(fixture);
+    // ngModel inside a form registers its controls a tick after the inputs appear.
+    await fixture.whenStable();
 
     // The first ask is the expected next step, not an error.
     expect(fixture.nativeElement.querySelector('.ps-error')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('is verified');
-    // The password is folded away: nothing to type unless the customer wants one.
-    expect(fixture.nativeElement.querySelector('input[name="password"]')).toBeNull();
+    // The password is part of the form, not folded away (owner's call, 2026-12-16).
+    expect(fixture.nativeElement.querySelector('input[name="password"]')).not.toBeNull();
 
     type(fixture, 'fullName', 'Sneha Dhoran');
     type(fixture, 'email', 'Sneha@Example.com ');
-    expect(sendButton(fixture).disabled).toBeFalse();
-    sendButton(fixture).click();
-    await fixture.whenStable();
+    // No password, no account.
+    expect(sendButton(fixture).disabled).toBeTrue();
 
-    expect(auth.phoneSignIn).toHaveBeenCalledWith({
-      phone: '9876543210',
-      fullName: 'Sneha Dhoran',
-      email: 'sneha@example.com',
-    });
-    expect(msg91.verifyOtp).toHaveBeenCalledTimes(1);
-    expect(emitted.length).toBe(1);
-  });
-
-  it('holds a password the customer chooses to set to the registration rule', async () => {
-    auth.phoneSignIn.and.returnValues(
-      needsDetails(),
-      of<PhoneSignInResponse>({ session, isNewAccount: true, emailVerified: false }),
-    );
-    const fixture = await create();
-    await proveNumber(fixture);
-    type(fixture, 'fullName', 'Sneha Dhoran');
-    type(fixture, 'email', 'sneha@example.com');
-
-    (fixture.nativeElement.querySelector('.ps-add-password') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    // ngModel inside a form registers its control a tick after the input appears.
-    await fixture.whenStable();
     type(fixture, 'password', 'short');
     expect(sendButton(fixture).disabled).toBeTrue();
     expect(fixture.nativeElement.textContent).toContain('At least 10 characters');
 
     type(fixture, 'password', 'Checkout123!');
+    expect(sendButton(fixture).disabled).toBeFalse();
     sendButton(fixture).click();
     await fixture.whenStable();
 
@@ -174,6 +153,33 @@ describe('PhoneSignIn', () => {
       email: 'sneha@example.com',
       password: 'Checkout123!',
     });
+    expect(msg91.verifyOtp).toHaveBeenCalledTimes(1);
+    expect(emitted.length).toBe(1);
+  });
+
+  it('asks a returning number whose account has no password for the password alone', async () => {
+    auth.phoneSignIn.and.returnValues(
+      throwError(() => ({
+        status: 400,
+        error: { needsDetails: true, passwordOnly: true, message: 'Please choose a password.' },
+      })),
+      of<PhoneSignInResponse>({ session, isNewAccount: false, emailVerified: true }),
+    );
+    const fixture = await create();
+    await proveNumber(fixture);
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('input[name="fullName"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('input[name="email"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Set a password');
+    expect(sendButton(fixture).disabled).toBeTrue();
+
+    type(fixture, 'password', 'Checkout123!');
+    sendButton(fixture).click();
+    await fixture.whenStable();
+
+    expect(auth.phoneSignIn).toHaveBeenCalledWith({ phone: '9876543210', password: 'Checkout123!' });
+    expect(auth.saveAuth).toHaveBeenCalledWith(session);
   });
 
   it('keeps what was typed when the email turns out to be taken', async () => {
@@ -183,8 +189,10 @@ describe('PhoneSignIn', () => {
     );
     const fixture = await create();
     await proveNumber(fixture);
+    await fixture.whenStable();
     type(fixture, 'fullName', 'Sneha Dhoran');
     type(fixture, 'email', 'sneha@example.com');
+    type(fixture, 'password', 'Checkout123!');
     sendButton(fixture).click();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -203,8 +211,10 @@ describe('PhoneSignIn', () => {
     );
     const fixture = await create();
     await proveNumber(fixture);
+    await fixture.whenStable();
     type(fixture, 'fullName', 'Sneha Dhoran');
     type(fixture, 'email', 'sneha@example.com');
+    type(fixture, 'password', 'Checkout123!');
     sendButton(fixture).click();
     await fixture.whenStable();
     fixture.detectChanges();

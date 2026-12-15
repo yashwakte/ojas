@@ -112,91 +112,95 @@
     </p>
   </form>
 } @else {
-  <!-- Only a number that has just been proved, and has no account, ever reaches this step. -->
+  <!-- Only a number that has just been proved reaches this step: a new one (name, email and a
+       password), or one whose account has no password yet (the password alone). -->
   <form class="ps-form ps-reveal" (ngSubmit)="createAccount()" novalidate>
     <p class="ps-sent">
       <mat-icon inline="true">verified</mat-icon>
-      <span><strong>+91 {{ phone() }}</strong> is verified. Just your name and email, and you're in.</span>
+      @if (passwordOnly()) {
+        <span><strong>+91 {{ phone() }}</strong> is verified. Set a password so you can sign in without a code next time.</span>
+      } @else {
+        <span><strong>+91 {{ phone() }}</strong> is verified. Your name, email and a password, and you're in.</span>
+      }
     </p>
 
-    <div class="ps-field">
-      <label for="psName">Full name</label>
-      <input
-        id="psName"
-        name="fullName"
-        type="text"
-        autocomplete="name"
-        placeholder="Your full name"
-        [ngModel]="fullName()"
-        (ngModelChange)="fullName.set($event)"
-        (blur)="nameTouched.set(true)"
-        [attr.aria-invalid]="nameTouched() && !nameValid() ? 'true' : null"
-      />
-      @if (nameTouched() && !nameValid()) {
-        <p class="ps-field-error">Please enter your name.</p>
-      }
-    </div>
-
-    <div class="ps-field">
-      <label for="psEmail">Email</label>
-      <input
-        id="psEmail"
-        name="email"
-        type="email"
-        autocomplete="email"
-        placeholder="you@example.com"
-        [ngModel]="email()"
-        (ngModelChange)="onEmailChange($event)"
-        (blur)="emailTouched.set(true)"
-        [attr.aria-invalid]="(emailTouched() && !emailValid()) || emailTaken() ? 'true' : null"
-      />
-      @if (emailTaken()) {
-        <p class="ps-field-error">
-          This email is already on another Ojas account. Use a different one, or
-          <a routerLink="/login" [queryParams]="{ redirect: '/checkout' }">sign in with it</a>.
-        </p>
-      } @else if (emailTouched() && !emailValid()) {
-        <p class="ps-field-error">Please enter a valid email address.</p>
-      } @else {
-        <p class="ps-hint">For your order receipts. You can verify it later.</p>
-      }
-    </div>
-
-    @if (showPassword()) {
-      <div class="ps-field ps-reveal">
-        <label for="psPassword">Password <span class="ps-optional">(optional)</span></label>
-        <div class="ps-password">
-          <input
-            id="psPassword"
-            name="password"
-            autocomplete="new-password"
-            [type]="hidePassword() ? 'password' : 'text'"
-            [placeholder]="'Min ' + minPasswordLength + ' characters'"
-            [ngModel]="password()"
-            (ngModelChange)="password.set($event)"
-            (blur)="passwordTouched.set(true)"
-            [attr.aria-invalid]="passwordTouched() && !passwordValid() ? 'true' : null"
-          />
-          <button
-            type="button"
-            class="ps-eye"
-            (click)="hidePassword.set(!hidePassword())"
-            [attr.aria-label]="hidePassword() ? 'Show password' : 'Hide password'"
-          >
-            <mat-icon>{{ hidePassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
-          </button>
-        </div>
-        @if (passwordTouched() && !passwordValid()) {
-          <p class="ps-field-error">At least {{ minPasswordLength }} characters, or leave it empty.</p>
-        } @else {
-          <p class="ps-hint">Lets you sign in without a code next time.</p>
+    @if (!passwordOnly()) {
+      <div class="ps-field">
+        <label for="psName">Full name</label>
+        <input
+          id="psName"
+          name="fullName"
+          type="text"
+          autocomplete="name"
+          placeholder="Your full name"
+          [ngModel]="fullName()"
+          (ngModelChange)="fullName.set($event)"
+          (blur)="nameTouched.set(true)"
+          [attr.aria-invalid]="nameTouched() && !nameValid() ? 'true' : null"
+        />
+        @if (nameTouched() && !nameValid()) {
+          <p class="ps-field-error">Please enter your name.</p>
         }
       </div>
-    } @else {
-      <button type="button" class="ps-link ps-add-password" (click)="showPassword.set(true)">
-        <mat-icon inline="true">key</mat-icon> Set a password (optional)
-      </button>
+
+      <div class="ps-field">
+        <label for="psEmail">Email</label>
+        <input
+          id="psEmail"
+          name="email"
+          type="email"
+          autocomplete="email"
+          placeholder="you@example.com"
+          [ngModel]="email()"
+          (ngModelChange)="onEmailChange($event)"
+          (blur)="emailTouched.set(true)"
+          [attr.aria-invalid]="(emailTouched() && !emailValid()) || emailTaken() ? 'true' : null"
+        />
+        @if (emailTaken()) {
+          <p class="ps-field-error">
+            This email is already on another Ojas account. Use a different one, or
+            <a routerLink="/login" [queryParams]="{ redirect: '/checkout' }">sign in with it</a>.
+          </p>
+        } @else if (emailTouched() && !emailValid()) {
+          <p class="ps-field-error">Please enter a valid email address.</p>
+        } @else {
+          <p class="ps-hint">For your order receipts. You can verify it later.</p>
+        }
+      </div>
     }
+
+    <div class="ps-field">
+      <label for="psPassword">Password</label>
+      <div class="ps-password">
+        <input
+          id="psPassword"
+          name="password"
+          autocomplete="new-password"
+          [type]="hidePassword() ? 'password' : 'text'"
+          [placeholder]="'Min ' + minPasswordLength + ' characters'"
+          [ngModel]="password()"
+          (ngModelChange)="password.set($event)"
+          (blur)="passwordTouched.set(true)"
+          aria-describedby="psPasswordHint"
+          [attr.aria-invalid]="passwordTouched() && !passwordValid() ? 'true' : null"
+        />
+        <button
+          type="button"
+          class="ps-eye"
+          (click)="hidePassword.set(!hidePassword())"
+          [attr.aria-label]="hidePassword() ? 'Show password' : 'Hide password'"
+        >
+          <mat-icon>{{ hidePassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
+        </button>
+      </div>
+      @if (passwordTouched() && !passwordValid()) {
+        <p class="ps-field-error" id="psPasswordHint">At least {{ minPasswordLength }} characters.</p>
+      } @else {
+        <p class="ps-hint" id="psPasswordHint">
+          At least {{ minPasswordLength }} characters. Sign in with your number and this next time.
+        </p>
+      }
+    </div>
 
     @if (error()) {
       <div class="ps-error" role="alert">
@@ -208,7 +212,7 @@
     <button type="submit" class="ps-btn" [disabled]="!canCreate()">
       @if (busy()) {
         <mat-spinner diameter="20"></mat-spinner>
-        Creating your account…
+        {{ passwordOnly() ? 'Signing you in…' : 'Creating your account…' }}
       } @else {
         <mat-icon>arrow_forward</mat-icon>
         Continue
