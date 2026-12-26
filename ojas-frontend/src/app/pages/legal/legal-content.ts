@@ -43,7 +43,7 @@ export interface LegalDocument {
 
 /** Shown on every policy page. Bump this whenever the substance of a policy changes - not for
  * typo fixes, since a moved date implies to a returning customer that the terms changed. */
-export const POLICY_LAST_UPDATED = '10 September 2026';
+export const POLICY_LAST_UPDATED = '26 December 2026';
 
 /** The licence sentence, in the one shape that is true whether or not the number is on file.
  * A policy page must never imply we hold a licence number we cannot show. */
@@ -366,6 +366,9 @@ const privacy: LegalDocument = {
           'bought, paid and refunded.',
         'Basic technical information your browser sends — such as your IP address — which is used ' +
           'for security and fraud prevention.',
+        'Which pages of the shop are visited, the site a visitor came from, and their country, ' +
+          'browser and type of device. We use this only as totals, to see what people look for ' +
+          'and where they give up. It is not linked to your name, account or orders.',
       ],
       footnote:
         'We never see or store your full card number, CVV or UPI PIN. Those go directly to our ' +
@@ -391,7 +394,8 @@ const privacy: LegalDocument = {
         'MSG91 — sends the one-time code that verifies your mobile number.',
         'Resend — sends transactional email such as verification and password reset.',
         'Cloudflare — provides the security check that protects our sign-in and sign-up forms.',
-        'MongoDB Atlas, Render and Vercel — host the site and its database.',
+        'MongoDB Atlas, Render and Vercel — host the site and its database. Vercel also counts ' +
+          'page visits for us.',
         'Our own delivery staff — see your name, address and phone number in order to deliver.',
       ],
       footnote:
@@ -403,7 +407,7 @@ const privacy: LegalDocument = {
       paragraphs: [
         'We use cookies that are strictly necessary to run the site: they keep you signed in and ' +
           'protect forms against cross-site request forgery. We do not use advertising or ' +
-          'third-party tracking cookies.',
+          'third-party tracking cookies. Counting page visits uses no cookie.',
         'Clearing these cookies will sign you out but will not otherwise affect your account.',
       ],
     },

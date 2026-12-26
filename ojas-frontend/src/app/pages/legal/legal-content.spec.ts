@@ -64,4 +64,14 @@ describe('legal content', () => {
       expect(textOf(slug)).not.toContain('do not operate a returns window');
     }
   });
+
+  it('says that page visits are counted, by whom, and that no cookie is used for it', () => {
+    // The visit counter went live on 2026-12-26. The policy had said we collect only what an
+    // order needs, so it would have stopped being true on the same day.
+    const privacy = textOf('privacy');
+
+    expect(privacy).toContain('which pages of the shop are visited');
+    expect(privacy).toContain('vercel also counts page visits');
+    expect(privacy).toContain('counting page visits uses no cookie');
+  });
 });

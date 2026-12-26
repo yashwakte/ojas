@@ -34,6 +34,14 @@ export const appConfig: ApplicationConfig = {
         .then(({ SeoService }) => injector.get(SeoService))
         .catch(() => undefined);
     }),
+    // Counts visits on the live shop. Fetched the same way and for the same reason: the first
+    // screen never waits for it, and a failed fetch costs one uncounted visit and nothing else.
+    provideAppInitializer(() => {
+      const injector = inject(Injector);
+      void import('./services/visit-counter.service')
+        .then(({ VisitCounterService }) => injector.get(VisitCounterService).start())
+        .catch(() => undefined);
+    }),
     provideRouter(
       routes,
       withComponentInputBinding(),
