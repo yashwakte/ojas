@@ -78,6 +78,16 @@ export const SHIPPED_HERO_SLIDES: readonly HeroSlideView[] = [
 const POSTER_SIZES = '(min-width: 1368px) 1304px, 96vw';
 
 /**
+ * Where a tap on a poster goes. The field is free text, and a poster saved with a product's name in
+ * it instead of an address sent every customer who tapped it to "Page not found". Anything that is
+ * not a page on this site opens the shop instead; blank still means the poster is not a link.
+ */
+export function posterLink(raw: string | null | undefined): string {
+  const link = (raw ?? '').trim();
+  return !link || link.startsWith('/') ? link : '/products';
+}
+
+/**
  * The owner's posters (Admin → Home Posters), in the window at the top of the home page's hero.
  *
  * They are finished artwork with their own headlines and wordmarks set into them, so nothing is
@@ -118,7 +128,7 @@ export class HomePosters {
         width: 0,
         height: 0,
         alt: s.altText,
-        link: s.linkUrl,
+        link: posterLink(s.linkUrl),
       }));
 
     return managed.length > 0 ? managed : SHIPPED_HERO_SLIDES;

@@ -93,6 +93,19 @@ describe('HomePosters', () => {
     expect(shown[0].srcset).toBeNull();
   });
 
+  // The live winter poster was saved with "Ojas thalipith bhajani" in its link box, and every tap
+  // on it opened "Page not found".
+  it('opens the shop when a poster was saved with something that is not an address', () => {
+    const posters = setup();
+    loaded.set(true);
+    slides.set([
+      slide({ id: 'a', linkUrl: 'Ojas thalipith bhajani' }),
+      slide({ id: 'b', linkUrl: ' /recipes ' }),
+      slide({ id: 'c', linkUrl: '' }),
+    ]);
+    expect(posters.slides().map((s) => s.link)).toEqual(['/products', '/recipes', '']);
+  });
+
   it('ignores a poster that has no picture', () => {
     const posters = setup();
     loaded.set(true);
