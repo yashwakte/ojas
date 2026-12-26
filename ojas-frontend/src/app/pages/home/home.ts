@@ -5,7 +5,7 @@ import { ProductService } from '../../services/product.service';
 import { CartService } from '../../services/cart.service';
 import { CheckoutService } from '../../services/checkout.service';
 import { CampaignBannerService } from '../../services/campaign-banner.service';
-import { CampaignBannerConfig, Product, ProductReview } from '../../models/interfaces';
+import { CampaignBannerConfig, Product, ProductReview, isPurchasable } from '../../models/interfaces';
 import { ReviewService } from '../../services/review.service';
 import {
   PRODUCT_CATEGORY_DETAILS,
@@ -23,6 +23,8 @@ import { HomeStory } from '../../components/home-story/home-story';
 import { SeasonRail } from '../../components/season-rail/season-rail';
 import { HomeRibbon } from '../../components/home-ribbon/home-ribbon';
 import { SEASONS, Season } from '../../constants/seasons';
+import { seasonalPicksOn } from '../../constants/seasonal-picks';
+import { SeasonalPicks } from '../../components/seasonal-picks/seasonal-picks';
 import { isFestivalOver } from '../../utils/campaign-festival';
 
 /**
@@ -134,6 +136,7 @@ const STARTER_TESTIMONIALS: WallCard[] = [
     RevealWordsDirective,
     CoverflowDirective,
     CampaignBanner,
+    SeasonalPicks,
     HomeHero,
     HomeStory,
     SeasonRail,
@@ -156,6 +159,18 @@ export class Home implements OnInit {
   readonly activeCampaigns = computed(() =>
     this.campaignBannerService.campaigns().filter((c) => c.isActive && !isFestivalOver(c)),
   );
+
+  /** This season's set of packs, above the campaigns. Left out between seasons, and when so much
+   * of it is sold out that it is no longer a set. */
+  readonly seasonal = computed(() => {
+    const picks = seasonalPicksOn(new Date());
+    if (!picks) return null;
+    const bySlug = new Map(this.productService.products().map((p) => [p.slug, p]));
+    const products = picks.slugs
+      .map((slug) => bySlug.get(slug))
+      .filter((p): p is Product => !!p && isPurchasable(p));
+    return products.length >= 2 ? { picks, products } : null;
+  });
 
   featuredProductsFor(campaign: CampaignBannerConfig): Product[] {
     const ids = campaign.featuredProductIds ?? [];

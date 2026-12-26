@@ -18,6 +18,11 @@
      by word, rows of cards slide in one after another. The motion is in styles.scss under
      "ENTRANCE MOTION"; ScrollRevealDirective and RevealWordsDirective only say when. -->
 @defer (on idle) {
+  <!-- THIS SEASON'S PACKS — switches itself on and off by date (constants/seasonal-picks.ts). -->
+  @if (seasonal(); as s) {
+    <app-seasonal-picks [picks]="s.picks" [products]="s.products" />
+  }
+
   <!-- CAMPAIGNS (each active campaign renders its own banner + featured row) -->
   @for (c of activeCampaigns(); track c.id) {
     <app-campaign-banner

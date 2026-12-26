@@ -162,6 +162,47 @@ describe('Home', () => {
     expect(fixture.componentInstance.activeCampaigns().map((c) => c.id)).toEqual(['winter']);
   });
 
+  describe('seasonal picks', () => {
+    beforeEach(() => jasmine.clock().install());
+    afterEach(() => jasmine.clock().uninstall());
+
+    const stock = (slug: string, isAvailable = true): Product => ({
+      ...product,
+      id: slug,
+      slug,
+      isAvailable,
+    });
+
+    it("shows the season's packs in their own order, without the sold-out ones", () => {
+      jasmine.clock().mockDate(new Date(2026, 11, 28));
+      productsSignal.set([
+        stock('sorghum-flour'),
+        stock('wheat-daliya', false),
+        stock('ragi-malt-sprouted'),
+        stock('chana-sattu'),
+      ]);
+      const seasonal = create().componentInstance.seasonal();
+      expect(seasonal?.picks.id).toBe('new-year');
+      expect(seasonal?.products.map((p) => p.slug)).toEqual([
+        'ragi-malt-sprouted',
+        'chana-sattu',
+        'sorghum-flour',
+      ]);
+    });
+
+    it('shows nothing between seasons', () => {
+      jasmine.clock().mockDate(new Date(2026, 5, 10));
+      productsSignal.set([stock('ragi-malt-sprouted'), stock('chana-sattu')]);
+      expect(create().componentInstance.seasonal()).toBeNull();
+    });
+
+    it('shows nothing when all but one of the set is sold out', () => {
+      jasmine.clock().mockDate(new Date(2026, 11, 28));
+      productsSignal.set([stock('ragi-malt-sprouted'), stock('chana-sattu', false)]);
+      expect(create().componentInstance.seasonal()).toBeNull();
+    });
+  });
+
   it('featuredProductsFor resolves a campaign\'s ids against available products', () => {
     const campaign = makeCampaign({ featuredProductIds: ['p1', 'missing'] });
     const fixture = create();

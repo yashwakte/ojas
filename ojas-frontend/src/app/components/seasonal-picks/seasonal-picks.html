@@ -1,0 +1,45 @@
+<section class="picks" appScrollReveal revealVariant="panel" [attr.data-season]="picks().id">
+  <div class="picks-copy">
+    <p class="picks-mr" lang="mr">{{ picks().marathi }}</p>
+    <h2 class="picks-title" [appRevealWords]="picks().title"></h2>
+    <p class="picks-blurb">{{ picks().blurb }}</p>
+
+    <div class="picks-buy">
+      @if (missing().length > 0) {
+        <button type="button" class="picks-btn" (click)="addMissing()">
+          <mat-icon aria-hidden="true">add_shopping_cart</mat-icon>
+          <span>
+            Add {{ missing().length === products().length ? 'all' : 'the other' }}
+            {{ missing().length }} &middot; ₹{{ missingTotal() | number: '1.0-2' }}
+          </span>
+        </button>
+      } @else {
+        <a class="picks-btn" routerLink="/cart">
+          <mat-icon aria-hidden="true">check_circle</mat-icon>
+          <span>All in your cart. View cart</span>
+        </a>
+      }
+      @if (welcome) {
+        <p class="picks-offer">
+          First order? Use <strong>{{ welcome.code }}</strong> at checkout: {{ welcome.terms }}.
+        </p>
+      }
+    </div>
+  </div>
+
+  <ul class="picks-packs">
+    @for (p of products(); track p.id) {
+      <li>
+        <a class="picks-pack" [routerLink]="['/products', p.slug || p.id]">
+          <span class="picks-photo">
+            <img [src]="thumbnail(p.imageUrl)" alt="" loading="lazy" decoding="async" />
+          </span>
+          <span class="picks-name">{{ p.name }}</span>
+          <span class="picks-price">
+            ₹{{ effectivePrice(p) | number: '1.0-2' }} <small>{{ p.weight }}</small>
+          </span>
+        </a>
+      </li>
+    }
+  </ul>
+</section>
