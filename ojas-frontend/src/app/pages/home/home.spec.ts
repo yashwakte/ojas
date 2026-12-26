@@ -152,6 +152,16 @@ describe('Home', () => {
     expect(fixture.componentInstance.activeCampaigns().map((c) => c.id)).toEqual(['b1']);
   });
 
+  it('activeCampaigns drops a festival that has passed, however active it still says it is', () => {
+    const old = new Date(Date.now() - 100 * 86_400_000).toISOString();
+    campaignsSignal.set([
+      makeCampaign({ id: 'ganesh', featuredSectionTitle: 'This Ganesh Chaturthi', updatedAt: old }),
+      makeCampaign({ id: 'winter', title: 'Winter special', updatedAt: old }),
+    ]);
+    const fixture = create();
+    expect(fixture.componentInstance.activeCampaigns().map((c) => c.id)).toEqual(['winter']);
+  });
+
   it('featuredProductsFor resolves a campaign\'s ids against available products', () => {
     const campaign = makeCampaign({ featuredProductIds: ['p1', 'missing'] });
     const fixture = create();

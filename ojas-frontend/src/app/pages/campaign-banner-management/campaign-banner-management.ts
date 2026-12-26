@@ -16,6 +16,7 @@ import { CampaignBannerConfig, UpdateCampaignBannerRequest } from '../../models/
 import { CampaignBanner } from '../../components/campaign-banner/campaign-banner';
 import { MediaUploadService } from '../../services/media-upload.service';
 import { ImageFramer } from '../../components/image-framer/image-framer';
+import { isFestivalOver } from '../../utils/campaign-festival';
 
 function emptyFormData(): UpdateCampaignBannerRequest {
   return {
@@ -61,6 +62,9 @@ export class CampaignBannerManagement implements OnInit {
   readonly campaigns = computed(() => this.campaignBannerService.campaigns());
   readonly loading = computed(() => this.campaignBannerService.loading());
   readonly products = computed(() => this.productService.products());
+
+  /** Still switched on, but its festival has passed, so the home page has stopped showing it. */
+  readonly isFestivalOver = isFestivalOver;
 
   readonly submitting = signal(false);
   readonly uploadingImage = signal(false);

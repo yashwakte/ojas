@@ -23,6 +23,7 @@ import { HomeStory } from '../../components/home-story/home-story';
 import { SeasonRail } from '../../components/season-rail/season-rail';
 import { HomeRibbon } from '../../components/home-ribbon/home-ribbon';
 import { SEASONS, Season } from '../../constants/seasons';
+import { isFestivalOver } from '../../utils/campaign-festival';
 
 /**
  * A line of Marathi over each aisle: what the aisle is *for*, in the words a customer here uses
@@ -150,9 +151,10 @@ export class Home implements OnInit {
   private reviewService = inject(ReviewService);
 
   // Every active campaign renders as its own banner + featured-products row,
-  // stacked in the order they were created (oldest first).
+  // stacked in the order they were created (oldest first). One for a festival that has passed is
+  // left out - see isFestivalOver.
   readonly activeCampaigns = computed(() =>
-    this.campaignBannerService.campaigns().filter((c) => c.isActive),
+    this.campaignBannerService.campaigns().filter((c) => c.isActive && !isFestivalOver(c)),
   );
 
   featuredProductsFor(campaign: CampaignBannerConfig): Product[] {

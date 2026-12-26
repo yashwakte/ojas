@@ -47,8 +47,16 @@
                   "Handpicked for {{ c.featuredSectionTitle || 'This Campaign' }}" &middot;
                   {{ c.featuredProductIds.length }} featured product(s)
                 </p>
+                @if (c.isActive && isFestivalOver(c)) {
+                  <p class="campaign-list-featured-hint">
+                    This festival has passed, so customers no longer see it. To bring it back, open
+                    it and save.
+                  </p>
+                }
               </div>
-              @if (c.isActive) {
+              @if (c.isActive && isFestivalOver(c)) {
+                <mat-chip>Ended</mat-chip>
+              } @else if (c.isActive) {
                 <mat-chip color="primary" selected>Live</mat-chip>
               } @else {
                 <mat-chip color="warn" selected>Hidden</mat-chip>
